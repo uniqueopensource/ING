@@ -1,0 +1,133 @@
+name: RPM package qualification (ING 0.1.2)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_SHA256: d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c
+  UPSTREAM_URL: https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip
+  FEDORA_IMAGE: registry.fedoraproject.org/fedora@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
+  SUSE_IMAGE: registry.opensuse.org/opensuse/leap@sha256:a38150ceebc628d1a8233045cc410159468a1e1356d6509e603a030f5a11c1de
+
+jobs:
+  build-rpm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      rpm_sha256: ${{ steps.build.outputs.rpm_sha256 }}
+      pyz_sha256: ${{ steps.build.outputs.pyz_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build RPM in a disposable pinned Fedora 43 container
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/ing-rpm-source"
+          output="$GITHUB_WORKSPACE/rpm-output"
+          mkdir "$src" "$output"
+          cp packaging/linux/uniqueoss-ing.spec packaging/linux/ing-launcher "$src/"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 -o "$src/ING-Portable.zip" "$UPSTREAM_URL"
+          printf '%s  %s\n' "$UPSTREAM_SHA256" "$src/ING-Portable.zip" | sha256sum -c -
+          pyz_sha=$(unzip -p "$src/ING-Portable.zip" ing.pyz | sha256sum | cut -d ' ' -f1)
+          docker pull "$FEDORA_IMAGE"
+          docker run --rm --mount "type=bind,source=$src,target=/source,readonly" --mount "type=bind,source=$output,target=/output" "$FEDORA_IMAGE" sh -ec '
+            dnf -y --setopt=install_weak_deps=False install rpm-build unzip python3 findutils shadow-utils util-linux
+            rpm -q --whatprovides coreutils || dnf -y install coreutils
+            useradd -m ingbuild
+            for directory in BUILD BUILDROOT RPMS SOURCES SPECS SRPMS; do install -d -o ingbuild -g ingbuild "/home/ingbuild/rpmbuild/$directory"; done
+            install -o ingbuild -g ingbuild -m 644 /source/ING-Portable.zip /source/ing-launcher /home/ingbuild/rpmbuild/SOURCES/
+            install -o ingbuild -g ingbuild -m 644 /source/uniqueoss-ing.spec /home/ingbuild/rpmbuild/SPECS/
+            runuser -u ingbuild -- rpmbuild --define "_topdir /home/ingbuild/rpmbuild" -bb /home/ingbuild/rpmbuild/SPECS/uniqueoss-ing.spec
+            file=$(find /home/ingbuild/rpmbuild/RPMS/noarch -type f -name "uniqueoss-ing-0.1.2-1*.noarch.rpm" -print -quit)
+            test -n "$file"
+            test "$(rpm -qp --qf "%{VERSION}-%{RELEASE}.%{ARCH}" "$file")" = 0.1.2-1.fc43.noarch
+            rpm -qip "$file"
+            rpm -qlp "$file"
+            rpm -qp --requires "$file"
+            cp "$file" /output/uniqueoss-ing-0.1.2-1.fc43.noarch.rpm
+            chmod a+r /output/uniqueoss-ing-0.1.2-1.fc43.noarch.rpm
+          '
+          cd "$output"
+          sha256sum uniqueoss-ing-0.1.2-1.fc43.noarch.rpm > ING-RPM-SHA256SUMS.txt
+          printf 'rpm_sha256=%s\n' "$(cut -d ' ' -f1 ING-RPM-SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+          printf 'pyz_sha256=%s\n' "$pyz_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-rpm-candidate
+          path: rpm-output/
+          if-no-files-found: error
+          retention-days: 7
+
+  qualify-rpm:
+    needs: build-rpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [fedora43, opensuse-leap16]
+    env:
+      EXPECTED_RPM_SHA256: ${{ needs.build-rpm.outputs.rpm_sha256 }}
+      EXPECTED_PYZ_SHA256: ${{ needs.build-rpm.outputs.pyz_sha256 }}
+      DISTRO: ${{ matrix.distro }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-0.1.2-rpm-candidate
+          path: rpm-output
+      - name: Resolve tested package and install using the native package manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd rpm-output
+          printf '%s  %s\n' "$EXPECTED_RPM_SHA256" uniqueoss-ing-0.1.2-1.fc43.noarch.rpm | sha256sum -c -
+          sha256sum -c ING-RPM-SHA256SUMS.txt
+          case "$DISTRO" in
+            fedora43)
+              base="$FEDORA_IMAGE"
+              install_cmd='dnf -y --setopt=install_weak_deps=False install /tmp/ing.rpm'
+              ;;
+            opensuse-leap16)
+              base="$SUSE_IMAGE"
+              install_cmd='zypper --non-interactive install --no-recommends /tmp/ing.rpm'
+              ;;
+            *) exit 2 ;;
+          esac
+          docker pull "$base"
+          cat > Dockerfile <<EOF
+          FROM $base
+          COPY uniqueoss-ing-0.1.2-1.fc43.noarch.rpm /tmp/ing.rpm
+          RUN ! rpm -q uniqueoss-ing && ! command -v ing
+          RUN $install_cmd && rpm -q uniqueoss-ing && rm /tmp/ing.rpm
+          EOF
+          docker build --tag ing-rpm-test:"$DISTRO" .
+      - name: Check installed CLI without network as unprivileged user
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --env HOME=/tmp --env PYTHONUTF8=1 --env EXPECTED_PYZ_SHA256 --mount "type=bind,source=$GITHUB_WORKSPACE/packaging/linux/smoke-rpm.sh,target=/smoke-rpm.sh,readonly" ing-rpm-test:"$DISTRO" sh /smoke-rpm.sh | tee rpm-output/qualification.log
+      - name: Test removal on a separate disposable installed container
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$DISTRO" in
+            fedora43) remove_cmd='dnf -y --cacheonly remove uniqueoss-ing' ;;
+            opensuse-leap16) remove_cmd='zypper --non-interactive --no-refresh remove uniqueoss-ing' ;;
+            *) exit 2 ;;
+          esac
+          docker run --rm --network none ing-rpm-test:"$DISTRO" sh -ec "$remove_cmd; ! rpm -q uniqueoss-ing; test ! -e /usr/bin/ing; test ! -e /usr/share/uniqueoss-ing/ing.pyz; echo 'PASS: package removal; no desktop or repository certification claimed.'" | tee -a rpm-output/qualification.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-rpm-${{ matrix.distro }}-qualification
+          path: rpm-output/qualification.log
+          if-no-files-found: error
+          retention-days: 7
