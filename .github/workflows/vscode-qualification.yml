@@ -1,0 +1,60 @@
+name: Desktop editor integration qualification (ING 0.1.2)
+
+# Manual tests and candidate VSIX retention only. No registry credentials or publication.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension-host:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: integrations/vscode
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Install isolated display prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgtk-3-0t64 libnss3 libgbm1
+      - name: Install exact locked test and packaging tools
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run unit tests for read-only inspection boundaries
+        run: npm test
+      - name: Test actual pinned VS Code desktop extension host
+        run: xvfb-run -a npm run test:desktop
+      - name: Package tested extension as a local VSIX candidate
+        run: |
+          mkdir -p artifacts
+          npm run package
+          python3 - <<'PY'
+          import zipfile, json, pathlib, hashlib
+          p=pathlib.Path('artifacts/ING-0.1.2-candidate.vsix'); z=zipfile.ZipFile(p)
+          assert z.testzip() is None
+          names=set(z.namelist()); required={'extension/package.json','extension/readme.md','extension/LICENSE.txt','extension/icon.png','extension/src/extension.js','extension/src/inspect.js','extension/schemas/manifest.schema.json','extension/schemas/snapshot.schema.json','extension/schemas/plan.schema.json'}
+          assert required <= names, required-names
+          assert all('/node_modules/' not in n and '/test/' not in n and '/test-host/' not in n and '/artifacts/' not in n for n in names)
+          manifest=json.loads(z.read('extension/package.json'))
+          assert manifest['name']=='ing' and manifest['version']=='0.1.2' and manifest['publisher']=='uniqueoss'
+          h=hashlib.sha256(p.read_bytes()).hexdigest()
+          pathlib.Path('artifacts/SHA256SUMS').write_text(f'{h}  {p.name}\n')
+          pathlib.Path('artifacts/QUALIFICATION.txt').write_text(
+            'PASS: official pinned VS Code 1.151.1 desktop host on Ubuntu x64; unit tests, actual registered active saved-file command, local JSON/schema diagnostics, Unicode paths, boundaries and unchanged file bytes.\n'
+            'Explicit picker behavior tested with API mock; manual native dialog UX, Windows/macOS and Open VSX editor host compatibility remain separate.\n'
+            'Candidate VSIX only; no marketplace publication, publisher-rights or signing claim.\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-vscode-host-qualified-candidate
+          path: integrations/vscode/artifacts/
+          if-no-files-found: error
+          retention-days: 7

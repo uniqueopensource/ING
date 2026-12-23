@@ -1,0 +1,85 @@
+{
+  "name": "ing",
+  "displayName": "ING",
+  "description": "Edit ING requirement graphs and inspect explicitly selected local evidence summaries.",
+  "version": "0.1.2",
+  "publisher": "uniqueoss",
+  "license": "Apache-2.0",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uniqueopensource/ING.git"
+  },
+  "homepage": "https://github.com/uniqueopensource/ING",
+  "bugs": {
+    "url": "https://github.com/uniqueopensource/ING/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "main": "./src/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onCommand:uniqueoss.ing.inspectEvidence",
+    "onCommand:uniqueoss.ing.inspectActive"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "json",
+        "extensions": [
+          ".ing"
+        ]
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "*.ing",
+        "url": "./schemas/manifest.schema.json"
+      },
+      {
+        "fileMatch": "*.ing-snapshot.json",
+        "url": "./schemas/snapshot.schema.json"
+      },
+      {
+        "fileMatch": "*.ing-plan.json",
+        "url": "./schemas/plan.schema.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "uniqueoss.ing.inspectEvidence",
+        "title": "Inspect Local Evidence",
+        "category": "ING"
+      },
+      {
+        "command": "uniqueoss.ing.inspectActive",
+        "title": "Inspect Active Saved File",
+        "category": "ING"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:desktop": "node test-host/run.js",
+    "package": "vsce package --no-dependencies --out artifacts/ING-0.1.2-candidate.vsix"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "4.0.0",
+    "@vscode/vsce": "4.1.1"
+  }
+}

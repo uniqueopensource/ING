@@ -1,0 +1,7 @@
+test/**
+artifacts/**
+.vscodeignore
+package-lock.json
+node_modules/**
+test-host/**
+.vscode-test/**
