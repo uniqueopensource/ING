@@ -18,12 +18,12 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 2 | GitHub Container Registry | Public verified image, Linux amd64 CLI only; no GUI or ARM image claim. |
 | 3 | Homebrew tap | [Public tap](https://github.com/uniqueopensource/homebrew-ing); `brew install uniqueopensource/ing/ing` qualified on Apple Silicon. Intel macOS qualification in progress; Linux unqualified. |
 | 4 | Scoop bucket | Recipe prepared; runner qualification blocked; bucket not live. |
-| 5 | Conda-forge | Source candidate tested; native Conda installation and maintainer review pending. |
+| 5 | Conda-forge | [Qualification](https://github.com/uniqueopensource/ING/actions/runs/51341368252) built the package and passed installed CLI tests on Ubuntu and macOS with Python 3.10/3.13 (4 jobs). Windows micromamba-generated launcher failed Unicode path tests on both Python versions; official Conda supplemental test pending. Not published; maintainer review also pending. |
 | 6 | Zenodo | Published archive, DOI [10.5281/zenodo.25567222](https://doi.org/10.5281/zenodo.25567222). |
 | 7 | Software Heritage | Archive request accepted; completion and permanent identifier pending. |
 | 8 | UniqueOSS website | Project page change merged and full Windows build passed; Firebase deployment returned 403. Not verified live. |
 | 9 | SourceForge | No mirror published; project ownership/setup and artifact hash verification needed. |
-| 10 | Anaconda.org | Conda recipe candidate; native build/install and publisher/channel authorization pending. |
+| 10 | Anaconda.org | Same Conda candidate; package build and four Linux/macOS install tests passed; two Windows launcher Unicode tests failed. Not published; platform qualification and scoped publisher authorization pending. |
 | 11 | WinGet | No listing; supported Windows installer, clean install/uninstall and package manifest review required. |
 | 12 | Chocolatey | No listing; package, clean installation, validation and moderation required. |
 | 13 | Microsoft Store | No ING app listing; packaged Windows app, signing and Store certification required. |
@@ -31,7 +31,7 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 15 | Snap Store | No snap; confined build, explicit folder access, amd64/arm64 qualification and store review needed. |
 | 16 | Flathub | No Flatpak listing; app identity, manifest, AppStream, sandboxed desktop testing and maintainer review needed. |
 | 17 | AppImage | No released AppImage; self-contained Python/Tk bundling, FUSE/clean-host test needed. |
-| 18 | Arch Linux AUR | Source candidate tested; native PKGBUILD/makepkg install and publisher review pending. |
+| 18 | Arch Linux AUR | Source candidate tested; [actual Arch makepkg/install qualification](https://github.com/uniqueopensource/ING/actions/runs/51341923263) build and pacman installation passed (47 files, none missing), but normal-user installed CLI smoke failed. Not published; investigate and rerun smoke, then publisher review. |
 | 19 | Nixpkgs | No package; reproducible derivation, native checks and maintainer review needed. |
 | 20 | Debian/Ubuntu .deb | [Direct-download .deb is live](https://github.com/uniqueopensource/ING/releases/download/v0.1.2/uniqueoss-ing_0.1.2-1_all.deb), all three clean apt test jobs and attachment completed in [qualification run](https://github.com/uniqueopensource/ING/actions/runs/51340835553). Official Debian archive review remains separate. |
 | 21 | Fedora/RHEL RPM / COPR | RPM spec candidate; isolated rpm build, DNF install/remove, maintainer or COPR publishing pending. |
