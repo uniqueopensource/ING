@@ -87,7 +87,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "./linux-output/uniqueoss-ing_0.1.2-1_all.deb"
           test "$(command -v ing)" = /usr/bin/ing
-          sh packaging/linux/smoke-deb.sh | tee linux-output/installed-smoke.log
+          sh packaging/linux/smoke-deb.sh --installed | tee linux-output/installed-smoke.log
           sudo apt-get remove -y uniqueoss-ing
           test ! -e /usr/bin/ing
           test ! -e /usr/share/uniqueoss-ing/ing.pyz
