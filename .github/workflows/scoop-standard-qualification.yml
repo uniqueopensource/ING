@@ -1,8 +1,14 @@
 name: Scoop standard-user qualification (ING 0.1.2)
 
-# Disposable hosted VM only. No public bucket, policy changes, elevation of test package or publishing.
+# Disposable hosted VM only. No policy changes, elevation of test package or publishing. Optional exact public bucket test.
 on:
   workflow_dispatch:
+    inputs:
+      public_bucket:
+        description: Test the exact first-party public bucket instead of local recipe
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Run qualification using genuine disposable standard local account
         shell: pwsh
+        env:
+          ING_PUBLIC_BUCKET: ${{ inputs.public_bucket }}
         run: |
           $ErrorActionPreference = 'Stop'
           $name = 'ing-ci-scoop'
@@ -44,7 +52,8 @@ jobs:
             $exe = (Get-Command pwsh.exe -ErrorAction Stop).Source
             # Normal supported alternate-user process; no execution policy argument.
             $args = @('-NoProfile','-NonInteractive','-File',('"{0}"' -f $child))
-            $p = Start-Process -FilePath $exe -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $args -RedirectStandardOutput $logOut -RedirectStandardError $logErr -Wait -PassThru
+            if ($env:ING_PUBLIC_BUCKET -eq 'true') { $args += '-PublicBucket' }
+          $p = Start-Process -FilePath $exe -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $args -RedirectStandardOutput $logOut -RedirectStandardError $logErr -Wait -PassThru
             Get-Content $logOut
             Get-Content $logErr
             if ($p.ExitCode -ne 0) { throw "Standard-user qualification failed or environment unsupported: $($p.ExitCode)" }
