@@ -1,0 +1,162 @@
+name: Native packaging qualification (ING 0.1.2)
+
+# Manual candidate only. No publish, tag, package registry, or release permissions.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, target: linux-x64, machine: x86_64 }
+          - { runner: ubuntu-22.04-arm, target: linux-arm64, machine: aarch64 }
+          - { runner: windows-2025, target: windows-x64, machine: AMD64 }
+          - { runner: macos-15-intel, target: macos-x64, machine: x86_64 }
+          - { runner: macos-15, target: macos-arm64, machine: arm64 }
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install native build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtk8.6 libtcl8.6
+      - name: Install pinned wheel and build tool
+        shell: python
+        run: |
+          import hashlib, os, pathlib, platform, subprocess, sys, urllib.request
+          actual = platform.machine()
+          assert actual.lower() == "${{ matrix.machine }}".lower(), (actual, "${{ matrix.machine }}")
+          work = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ing-native"
+          work.mkdir(exist_ok=False)
+          filename = "uniqueoss_ing-0.1.2-py3-none-any.whl"
+          url = "https://files.pythonhosted.org/packages/f1/db/d4b702ce98ada2d4cca68d6c84e722459323ee92163114ca37b027c4761c/" + filename
+          with urllib.request.urlopen(url, timeout=60) as f:
+              data = f.read()
+          expected = "f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0"
+          assert hashlib.sha256(data).hexdigest() == expected
+          wheel = work / filename
+          wheel.write_bytes(data)
+          subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", str(wheel)], check=True)
+          subprocess.run([sys.executable, "-m", "pip", "install", "pyinstaller==6.22.3"], check=True)
+          subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
+          subprocess.run([sys.executable, "-c", "import ing, tkinter; assert ing.__version__ == '0.1.2'; print(tkinter.TkVersion)"], check=True)
+      - name: Build isolated native application folder
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys, zipfile
+          work = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ing-native"
+          entry = work / "native_entry.py"
+          entry.write_text("from ing.cli import main\nraise SystemExit(main())\n", encoding="utf-8")
+          subprocess.run([
+              sys.executable, "-m", "PyInstaller",
+              "--clean", "--noconfirm", "--onedir", "--name", "ing",
+              "--collect-data", "ing", "--hidden-import", "tkinter",
+              "--distpath", str(work / "dist"),
+              "--workpath", str(work / "build"),
+              "--specpath", str(work), str(entry),
+          ], cwd=work, check=True)
+          bundle = work / "dist" / "ing"
+          with zipfile.ZipFile(work / "uniqueoss_ing-0.1.2-py3-none-any.whl") as archive:
+              licenses = [n for n in archive.namelist() if n.endswith(".dist-info/licenses/LICENSE")]
+              assert len(licenses) == 1, licenses
+              (bundle / "LICENSE").write_bytes(archive.read(licenses[0]))
+          (bundle / "README.txt").write_text(
+              "ING 0.1.2 — native packaging test candidate.\n"
+              "Run the ing executable in this folder; keep its _internal folder alongside it.\n"
+              "This bundle is not a published installer. OS compatibility, native GUI, "
+              "signing/notarization, and bundled third-party license review remain separate gates.\n",
+              encoding="utf-8",
+          )
+      - name: Archive and test extracted executable without interpreter on PATH
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, zipfile
+          work = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ing-native"
+          out = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "native-output"
+          out.mkdir(exist_ok=False)
+          target = "${{ matrix.target }}"
+          stem = out / ("ING-0.1.2-" + target)
+          windows = platform.system() == "Windows"
+          archive = pathlib.Path(shutil.make_archive(str(stem), "zip" if windows else "gztar",
+                                                    root_dir=work / "dist", base_dir="ing"))
+          extraction = work / "extracted"
+          extraction.mkdir()
+          if windows:
+              with zipfile.ZipFile(archive) as z:
+                  z.extractall(extraction)
+          else:
+              with tarfile.open(archive) as t:
+                  t.extractall(extraction, filter="data")
+          executable = (extraction / "ing" / ("ing.exe" if windows else "ing")).resolve(strict=True)
+          cwd = work / "smoke from separate folder"
+          cwd.mkdir()
+          folder = cwd / "My files – 数据"
+          folder.mkdir()
+          manifest = folder / "work.ing"
+          baseline = cwd / "baseline.json"
+          saved = cwd / "plan.json"
+          env = os.environ.copy()
+          for key in list(env):
+              if key.startswith("PYTHON") or key in {"VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV"}:
+                  env.pop(key)
+          env["PATH"] = (str(pathlib.Path(env["SystemRoot"]) / "System32") if windows else "")
+          def run(*args, expected=0):
+              result = subprocess.run([str(executable), *map(str,args)], cwd=cwd, env=env,
+                                      capture_output=True, timeout=60, encoding="utf-8")
+              if result.returncode != expected:
+                  raise RuntimeError(f"{args}: expected {expected}, got {result.returncode}\n{result.stdout}\n{result.stderr}")
+              return result.stdout
+          assert run("--version").strip() == "ING 0.1.2"
+          health = json.loads(run("doctor", "--root", folder))
+          assert health["python_supported"] and health["workspace_readable"]
+          assert health["desktop_module_available"], "Tkinter missing from bundle"
+          for kind in ("manifest", "snapshot", "plan"):
+              assert isinstance(json.loads(run("schema", kind)), dict)
+          run("init", "--out", manifest, "--portable-output")
+          (folder / "report.txt").write_text("Local work", encoding="utf-8")
+          run("validate", manifest)
+          run("snapshot", manifest, "--out", baseline, "--portable-output")
+          run("verify", baseline)
+          run("plan", baseline, manifest, "--out", saved, "--format", "json", "--portable-output")
+          assert json.loads(saved.read_text(encoding="utf-8"))["counts"] == {"redo": 0, "reuse": 1, "review": 0}
+          run("check-plan", baseline, manifest, saved)
+          before = saved.read_bytes()
+          run("plan", baseline, manifest, "--out", saved, "--format", "json", "--portable-output", expected=2)
+          assert saved.read_bytes() == before
+          (folder / "report.txt").write_text("Updated work", encoding="utf-8")
+          run("check-plan", baseline, manifest, saved, expected=5)
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          (out / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+          (out / "qualification.json").write_text(json.dumps({
+              "result": "PASS",
+              "target": target,
+              "platform": platform.platform(),
+              "machine": platform.machine(),
+              "build_python": platform.python_version(),
+              "application_wheel_sha256": "f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0",
+              "archive_sha256": digest,
+              "runtime_check": health,
+              "checks": ["version", "doctor", "schema resources", "Unicode/spaced path", "init/validate",
+                         "snapshot checksum", "plan counts", "check-plan", "no replacement", "stale evidence"],
+              "not_qualified": ["native GUI startup or interaction", "older OS/runtime compatibility",
+                                "clean OS without Python installed", "signing/notarization", "redistribution license review"]
+          }, indent=2) + "\n", encoding="utf-8")
+          (out / "build-dependencies.txt").write_text(subprocess.check_output(
+              [sys.executable, "-m", "pip", "freeze"], text=True), encoding="utf-8")
+      - name: Retain qualification artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-${{ matrix.target }}-qualification
+          path: native-output/
+          if-no-files-found: error
+          retention-days: 7

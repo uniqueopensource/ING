@@ -1,0 +1,134 @@
+name: Package-manager installer qualification (ING 0.1.2)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Homebrew / ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - name: Create a local test-only tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global user.name "ING qualification"
+          git config --global user.email "ing-qualification@example.invalid"
+          brew tap-new uniqueoss-test/ing
+          tap_dir="$(brew --repository uniqueoss-test/ing)"
+          mkdir -p "$tap_dir/Formula"
+          cat > "$tap_dir/Formula/ing.rb" <<'FORMULA'
+          class Ing < Formula
+            desc "Portable requirement graphs and verified local change-impact planning"
+            homepage "https://github.com/uniqueopensource/ING"
+            url "https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip"
+            version "0.1.2"
+            sha256 "d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c"
+            license "Apache-2.0"
+          
+            depends_on "python@3.13"
+          
+            def install
+              libexec.install "ing.pyz"
+              pkgshare.install "README.md", "LICENSE", "SECURITY.md", "QUALIFICATION.md", "examples"
+              (bin/"ing").write <<~SH
+                #!/bin/sh
+                exec "#{Formula["python@3.13"].opt_bin}/python3.13" "#{libexec}/ing.pyz" "$@"
+              SH
+              chmod 0755, bin/"ing"
+            end
+          
+            test do
+              assert_equal "ING 0.1.2\n", shell_output("#{bin}/ing --version")
+              system bin/"ing", "init", "--project", "brew-test", "--out", testpath/"example.ing"
+              system bin/"ing", "validate", testpath/"example.ing"
+            end
+          end
+          FORMULA
+          brew install --build-from-source uniqueoss-test/ing/ing
+      - name: Test the installed Homebrew entry point
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew test uniqueoss-test/ing/ing
+          test "$(ing --version)" = "ING 0.1.2"
+          cd "$(mktemp -d)"
+          ing doctor
+          ing init --project brew-test --out work.ing
+          ing validate work.ing
+  scoop:
+    name: Scoop / Windows x64 (only when already available)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Require a supported preinstalled Scoop environment
+        shell: pwsh
+        run: |
+          if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            throw "Scoop is not already available on this runner. Native Scoop validation remains pending. No execution-policy changes or installer bootstrap attempted."
+          }
+          scoop --version
+          if ($LASTEXITCODE -ne 0) { throw "Scoop could not run" }
+      - name: Build a local test-only bucket
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bucket = Join-Path $env:RUNNER_TEMP 'ing-test-bucket'
+          New-Item -ItemType Directory -Path (Join-Path $bucket 'bucket') | Out-Null
+          @'
+          {
+              "version": "0.1.2",
+              "description": "Portable requirement graphs and verified local change-impact planning",
+              "homepage": "https://github.com/uniqueopensource/ING",
+              "license": "Apache-2.0",
+              "url": "https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip",
+              "hash": "d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c",
+              "depends": "main/python",
+              "bin": "ing.cmd",
+              "shortcuts": [
+                  [
+                      "Open ING.cmd",
+                      "ING"
+                  ]
+              ]
+          }
+          '@ | Set-Content -Encoding utf8 (Join-Path $bucket 'bucket/ing.json')
+          git -C $bucket init
+          if ($LASTEXITCODE -ne 0) { throw "Local bucket init failed" }
+          git -C $bucket add bucket/ing.json
+          if ($LASTEXITCODE -ne 0) { throw "Local bucket staging failed" }
+          git -C $bucket -c user.name="ING qualification" -c user.email="ing-qualification@example.invalid" commit -m "Local qualification manifest"
+          if ($LASTEXITCODE -ne 0) { throw "Local bucket commit failed" }
+          scoop bucket add uniqueoss-test $bucket
+          if ($LASTEXITCODE -ne 0) { throw "Local bucket add failed" }
+          scoop install uniqueoss-test/ing
+          if ($LASTEXITCODE -ne 0) { throw "Scoop install failed" }
+      - name: Test the installed Scoop entry point
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = & ing --version
+          if ($LASTEXITCODE -ne 0 -or $v.Trim() -ne "ING 0.1.2") { throw "Incorrect installed version: $v" }
+          $work = Join-Path $env:RUNNER_TEMP 'ING smoke – files'
+          New-Item -ItemType Directory $work | Out-Null
+          Push-Location $work
+          try {
+            & ing doctor
+            if ($LASTEXITCODE -ne 0) { throw "doctor failed" }
+            & ing init --project scoop-test --out work.ing
+            if ($LASTEXITCODE -ne 0) { throw "init failed" }
+            & ing validate work.ing
+            if ($LASTEXITCODE -ne 0) { throw "validate failed" }
+          } finally {
+            Pop-Location
+          }
