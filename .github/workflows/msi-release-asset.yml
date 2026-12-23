@@ -1,0 +1,118 @@
+name: Publish qualified Windows MSI direct installer (ING 0.1.2)
+
+# Manual exact retained artifact only; no signing, rebuilding, WinGet catalog or other publication.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify exact successful MSI job and artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51355592273 > run.json
+          jq -e '.id == 51355592273 and .status == "completed" and .conclusion == "success" and .head_sha == "f4751818439e5bb454115bc2c0a166c5514cb7ca" and .path == ".github/workflows/windows-qualification.yml"' run.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/jobs/158662172165 > job.json
+          jq -e '.id == 158662172165 and .run_id == 51355592273 and .name == "msi-and-winget" and .status == "completed" and .conclusion == "success"' job.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17672547041 > artifact.json
+          jq -e '.id == 17672547041 and .name == "ING-0.1.2-msi-qualified-candidate" and .expired == false and .workflow_run.id == 51355592273 and .workflow_run.head_sha == "f4751818439e5bb454115bc2c0a166c5514cb7ca" and .digest == "sha256:d1a71937a1af515455e72ff054e65c5a99fcb6e3e64ec4ebb9b6c18d720c558a"' artifact.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17672547041/zip > qualified.zip
+          printf '%s  %s\n' 'd1a71937a1af515455e72ff054e65c5a99fcb6e3e64ec4ebb9b6c18d720c558a' qualified.zip | sha256sum -c -
+      - name: Verify exact MSI identity, qualification, metadata and validated manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release-assets
+          python3 - <<'PY'
+          from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+          from pathlib import Path
+          from hashlib import sha256
+          import xml.etree.ElementTree as ET
+          filename='ING-Setup-0.1.2-x64.msi'
+          expected='024e5477799d99d465d8959879c4e504e331ee2af62c2004a725d5a27b039bfc'
+          prefix='winget-manifest-candidate/'
+          manifest_hashes={
+              'UniqueOSS.ING.locale.en-US.yaml':'c67fec42bde779bd366a5ce964e58e025c642f34ece9dbfd230a52df147dce05',
+              'UniqueOSS.ING.installer.yaml':'4cf5d3432ceb67f4a9373f13ec137a76a2c6bac8aeb5f1a9fb37d69282a03b92',
+              'UniqueOSS.ING.yaml':'0f66b47d89f0e1eacf983c5939054e0d0c8bc319d5b94c2bd2950041371177a1'
+          }
+          with ZipFile('qualified.zip') as a:
+              assert a.testzip() is None
+              assert set(a.namelist())=={filename,'ING-Setup-0.1.2-x64.wixpdb','SHA256SUMS','QUALIFICATION.txt','test-runtime.txt',*(prefix+n for n in manifest_hashes)}
+              raw=a.read(filename)
+              assert raw[:8]==bytes.fromhex('D0CF11E0A1B11AE1') and len(raw)==77824 and sha256(raw).hexdigest()==expected
+              assert a.read('SHA256SUMS').decode().strip()==f'{expected}  {filename}'
+              assert a.read('test-runtime.txt').decode().strip()=='3.15.3'
+              q=a.read('QUALIFICATION.txt').decode()
+              assert q.startswith('PASS: unsigned per-user MSI installation') and 'original user/machine PATH unchanged exactly' in q and 'WinGet manifest validation passed; actual WinGet installation is not qualified.' in q
+              # Build metadata from the exact qualified artifact: never publish internals/debug data.
+              root=ET.fromstring(a.read('ING-Setup-0.1.2-x64.wixpdb'))
+              ns={'w':'http://schemas.microsoft.com/wix/2006/objects'}
+              tables={t.attrib['name']:[[f.text for f in row.findall('w:field',ns)] for row in t.findall('w:row',ns)] for t in root.findall('.//w:table',ns)}
+              props=dict(tables['Property'])
+              assert props['Manufacturer']=='UniqueOSS' and props['ProductName']=='ING' and props['ProductVersion']=='0.1.2'
+              assert props['ProductCode']=='{8B3B109B-38F2-5A85-8EA2-5C49B51A1092}' and props['UpgradeCode']=='{49581275-5B2C-54F2-B8E6-6B94B9297887}'
+              assert {r[2].split('|')[-1] for r in tables['File']}=={'ing.cmd','ing.pyz','Open ING.cmd','README.md','LICENSE','QUALIFICATION.md','SECURITY.md'}
+              assert any(r[2]=='LICENSE' and int(r[3])==11358 for r in tables['File'])
+              assert not tables.get('Environment') and not tables.get('CustomAction')
+              assert len(tables['Shortcut'])==2
+              manifests={n:a.read(prefix+n) for n in manifest_hashes}
+              assert all(sha256(raw_manifest).hexdigest()==manifest_hashes[n] for n,raw_manifest in manifests.items())
+              installer=manifests['UniqueOSS.ING.installer.yaml'].decode()
+              assert 'https://github.com/uniqueopensource/ING/releases/download/v0.1.2/'+filename in installer and expected.upper() in installer
+              assert 'Scope: user' in installer and 'Architecture: x64' in installer and 'PackageIdentifier: Python.Python.3.13' in installer
+          out=Path('release-assets')
+          (out/filename).write_bytes(raw)
+          manifest_zip='ING-WinGet-validated-manifests.zip'
+          with ZipFile(out/manifest_zip,'w',compression=ZIP_DEFLATED,compresslevel=9) as z:
+              for n in sorted(manifests):
+                  entry=ZipInfo(n,date_time=(1980,1,1,0,0,0))
+                  entry.compress_type=ZIP_DEFLATED
+                  z.writestr(entry,manifests[n])
+          digest=sha256((out/manifest_zip).read_bytes()).hexdigest()
+          (out/'ING-MSI-SHA256SUMS.txt').write_text(f'{expected}  {filename}\n{digest}  {manifest_zip}\n')
+          (out/'ING-MSI-QUALIFICATION.txt').write_text(
+              'ING 0.1.2 beta unsigned Windows x64 per-user MSI direct installer.\n'
+              'Exact qualified artifact from workflow 51355592273 and job 158662172165.\n'
+              'Verified CLI, Unicode/spaced paths, local snapshot/plan, refusal to overwrite and stale evidence.\n'
+              'Start Menu shortcuts and full-path CLI; exact original user, machine and process PATH unchanged after install and uninstall.\n'
+              'External Python required; actual installed launcher smoke used Python 3.15.3. Python 3.13 was also available on the host. No bundled runtime.\n'
+              'No GUI qualification or signing claims.\n'
+              'WinGet manifest validation passed without warnings; attached exact validated manifests are evidence only, not a catalog listing or qualified WinGet install.\n'
+              'Qualification: https://github.com/uniqueopensource/ING/actions/runs/51355592273\n',encoding='utf-8')
+          PY
+          (cd release-assets && sha256sum -c ING-MSI-SHA256SUMS.txt)
+      - name: Attach only missing assets to existing beta tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/releases/tags/v0.1.2 > release.json
+          jq -e '.id == 494571705 and .tag_name == "v0.1.2" and .draft == false and .prerelease == true' release.json >/dev/null
+          for path in release-assets/*; do
+            name="$(basename "$path")"
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+              echo "Existing asset $name; refusing to overwrite." >&2
+              exit 1
+            fi
+          done
+          gh release upload v0.1.2 \
+            release-assets/ING-Setup-0.1.2-x64.msi \
+            release-assets/ING-MSI-SHA256SUMS.txt \
+            release-assets/ING-MSI-QUALIFICATION.txt \
+            release-assets/ING-WinGet-validated-manifests.zip \
+            --repo uniqueopensource/ING
