@@ -29,7 +29,19 @@ async function run(){
     const text=JSON.stringify(sample,null,2); await fs.writeFile(file,text);
     const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));
     const editor=await vscode.window.showTextDocument(doc);
-    assert.equal(doc.languageId,'json'); assert.equal(editor.document.uri.fsPath,file);
+    assert.equal(doc.languageId,'json');
+    // VS Code deliberately normalizes Windows URI drive letters; compare only
+    // that drive-letter spelling after actual filesystem canonicalization.
+    const canonical = async name => {
+      const actual = await fs.realpath(name);
+      return process.platform === 'win32' ? actual.replace(/^[A-Z]:/, drive => drive.toLowerCase()) : actual;
+    };
+    assert.equal(await canonical(editor.document.uri.fsPath),await canonical(file));
+    const [selectedStat,expectedStat] = await Promise.all([
+      fs.stat(editor.document.uri.fsPath,{bigint:true}),fs.stat(file,{bigint:true})
+    ]);
+    assert.equal(selectedStat.dev,expectedStat.dev);
+    assert.equal(selectedStat.ino,expectedStat.ino);
     assert.deepEqual(await vscode.commands.executeCommand('uniqueoss.ing.inspectActive'),{ok:true,kind:'Manifest'});
     assert.equal(await fs.readFile(file,'utf8'),text);
     // Dirty content is rejected rather than inspecting/saving a stale disk copy.

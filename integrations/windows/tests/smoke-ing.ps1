@@ -1,7 +1,7 @@
-param([Parameter(Mandatory=$true)][string]$ExpectedCommandDirectory)
+param([Parameter(Mandatory=$true)][string]$ExpectedCommandDirectory,[string]$CommandPath)
 $ErrorActionPreference = 'Stop'
 if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) { $PSNativeCommandUseErrorActionPreference = $false }
-$command = Get-Command ing -ErrorAction Stop
+$command = if ($CommandPath) { Get-Command -Name $CommandPath -ErrorAction Stop } else { Get-Command ing -ErrorAction Stop }
 if ($command.CommandType -notin @('Application','ExternalScript')) { throw "Unexpected ING command type: $($command.CommandType)" }
 $actualDir = [IO.Path]::GetFullPath((Split-Path -Parent $command.Source)).TrimEnd('\')
 $expectedDir = [IO.Path]::GetFullPath($ExpectedCommandDirectory).TrimEnd('\')

@@ -63,8 +63,20 @@ git -C $bucket add bucket/ing.json
 if ($LASTEXITCODE -ne 0) { throw 'Local bucket staging failed.' }
 git -C $bucket -c user.name='ING qualification' -c user.email='ing-qualification@example.invalid' commit -m 'Local qualification manifest only'
 if ($LASTEXITCODE -ne 0) { throw 'Local bucket commit failed.' }
-scoop bucket add uniqueoss-test $bucket
+# Scoop validates Git URL syntax before cloning. Use a normal Git file URL for
+# this exact local test bucket only; do not use the raw Windows filesystem path.
+$bucketUri = [Uri]::new([IO.Path]::GetFullPath($bucket))
+if (-not $bucketUri.IsFile -or $bucketUri.IsUnc -or $bucketUri.Host -or [IO.Path]::GetFullPath($bucketUri.LocalPath) -ne [IO.Path]::GetFullPath($bucket)) {
+  throw 'Refusing any non-local or redirected bucket URI.'
+}
+$localHead = git -C $bucket rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify local bucket commit.' }
+$remoteHead = git ls-remote $bucketUri.AbsoluteUri HEAD
+if ($LASTEXITCODE -ne 0 -or ($remoteHead -split '\s+')[0] -ne $localHead.Trim()) { throw 'Local file URL does not resolve to exact local bucket commit.' }
+scoop bucket add uniqueoss-test $bucketUri.AbsoluteUri
 if ($LASTEXITCODE -ne 0) { throw 'Local test bucket add failed.' }
+$cloned = git -C "$scoopDir/buckets/uniqueoss-test" rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $cloned.Trim() -ne $localHead.Trim()) { throw 'Wrong local bucket cloned.' }
 scoop install uniqueoss-test/ing
 if ($LASTEXITCODE -ne 0) { throw 'Scoop install failed.' }
 Confirm-InstalledRevision

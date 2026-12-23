@@ -5,6 +5,7 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of ING is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
       <Directory Id="LocalAppDataFolder">
         <Directory Id="INSTALLDIR" Name="UniqueOSS ING">
           <Component Id="IngUserFiles" Guid="1B2A75B8-16FF-5B66-9BDF-A65F6B240C47" Win64="yes">
@@ -16,7 +17,8 @@
             <File Id="IngLicense" Source="$(var.PayloadDir)\LICENSE" />
             <File Id="IngQualification" Source="$(var.PayloadDir)\QUALIFICATION.md" />
             <File Id="IngSecurity" Source="$(var.PayloadDir)\SECURITY.md" />
-            <Environment Id="IngPath" Name="PATH" Value="[INSTALLDIR]" Permanent="no" Part="last" Action="set" System="no" />
+            <Shortcut Id="IngDesktopShortcut" Directory="ProgramMenuFolder" Name="ING Desktop" Advertise="no" Target="[INSTALLDIR]Open ING.cmd" WorkingDirectory="INSTALLDIR" />
+            <Shortcut Id="IngDocsShortcut" Directory="ProgramMenuFolder" Name="ING Documentation" Advertise="no" Target="[INSTALLDIR]README.md" WorkingDirectory="INSTALLDIR" />
             <RemoveFolder Id="RemoveIngDir" Directory="INSTALLDIR" On="uninstall" />
           </Component>
         </Directory>

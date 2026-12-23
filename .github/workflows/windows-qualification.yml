@@ -3,13 +3,19 @@ name: Windows distribution qualification (ING 0.1.2)
 # Manual disposable Windows builds/tests only. No package or marketplace publishing.
 on:
   workflow_dispatch:
+    inputs:
+      only_msi:
+        description: Test per-user MSI only (Chocolatey remains separately qualified)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   chocolatey:
-    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main' && !inputs.only_msi
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -102,16 +108,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'WiX compile failed' }
           & $light.Source -nologo -out $msi $obj
           if ($LASTEXITCODE -ne 0) { throw 'WiX package/validation failed' }
-      - name: Install per-user package and exercise actual entry point
+      - name: Install per-user package and exercise explicit full-path CLI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $work = Join-Path $env:RUNNER_TEMP 'ing-msi'
           $msi = Join-Path $env:GITHUB_WORKSPACE 'msi-candidate/ING-Setup-0.1.2-x64.msi'
           $dir = Join-Path $env:LOCALAPPDATA 'UniqueOSS ING'
-          if ((Test-Path $dir) -or (Get-Command ing -ErrorAction SilentlyContinue)) { throw 'Unexpected preexisting ING install.' }
-          function Get-RawUserPath {
-            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+          $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+          $desktopLink = Join-Path $programs 'ING Desktop.lnk'
+          $docsLink = Join-Path $programs 'ING Documentation.lnk'
+          if ((Test-Path $dir) -or (Test-Path $desktopLink) -or (Test-Path $docsLink) -or (Get-Command ing -ErrorAction SilentlyContinue)) { throw 'Unexpected preexisting ING files or entry points.' }
+          function Get-RawRegistryPath([Microsoft.Win32.RegistryKey]$Hive,[string]$Subkey) {
+            $key = $Hive.OpenSubKey($Subkey)
             if (-not $key) { return [pscustomobject]@{Kind='Missing';Value=$null} }
             try {
               if ($key.GetValueNames() -notcontains 'Path') { return [pscustomobject]@{Kind='Missing';Value=$null} }
@@ -121,36 +130,44 @@ jobs:
               }
             } finally { $key.Close() }
           }
-          $rawPathBefore = Get-RawUserPath
+          $machineKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+          $rawUserBefore = Get-RawRegistryPath ([Microsoft.Win32.Registry]::CurrentUser) 'Environment'
+          $rawMachineBefore = Get-RawRegistryPath ([Microsoft.Win32.Registry]::LocalMachine) $machineKey
           $userPathBefore = [string][Environment]::GetEnvironmentVariable('Path','User')
           $machinePathBefore = [string][Environment]::GetEnvironmentVariable('Path','Machine')
           $processPathBefore = $env:Path
+          function Assert-UnchangedPaths([string]$Phase) {
+            $user = Get-RawRegistryPath ([Microsoft.Win32.Registry]::CurrentUser) 'Environment'
+            $machine = Get-RawRegistryPath ([Microsoft.Win32.Registry]::LocalMachine) $machineKey
+            if ($user.Kind -cne $rawUserBefore.Kind -or [string]$user.Value -cne [string]$rawUserBefore.Value -or [string][Environment]::GetEnvironmentVariable('Path','User') -cne $userPathBefore) { throw "$Phase changed original user PATH." }
+            if ($machine.Kind -cne $rawMachineBefore.Kind -or [string]$machine.Value -cne [string]$rawMachineBefore.Value -or [string][Environment]::GetEnvironmentVariable('Path','Machine') -cne $machinePathBefore) { throw "$Phase changed original machine PATH." }
+            if ($env:Path -cne $processPathBefore) { throw "$Phase changed original test-process PATH." }
+          }
           $log = Join-Path $work 'install.log'
           $args = @('/i',('"{0}"' -f $msi),'/qn','/norestart','/l*v',('"{0}"' -f $log))
           $p = Start-Process -FilePath msiexec.exe -ArgumentList $args -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 80; throw "MSI install failed: $($p.ExitCode)" }
+          Assert-UnchangedPaths 'Install'
           if ((Get-FileHash "$dir/ing.pyz" -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9938fe61a439d201f8f645e73476c47d5045a1802633ca46ddc9997080211659') { throw 'Installed application digest mismatch.' }
-          $userPath = [string][Environment]::GetEnvironmentVariable('Path','User')
-          if (($userPath.Split(';') | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dir.TrimEnd('\')) { throw 'Per-user PATH entry missing.' }
-          if ([Environment]::GetEnvironmentVariable('Path','Machine') -ne $machinePathBefore) { throw 'Unexpected machine PATH change.' }
-          $env:Path = "$userPath;$processPathBefore"
-          $runtime = & (Join-Path $dir 'ing.cmd') doctor | ConvertFrom-Json
+          if ((-not (Test-Path $desktopLink -PathType Leaf)) -or (-not (Test-Path $docsLink -PathType Leaf))) { throw 'Expected per-user Start Menu shortcuts missing.' }
+          # Read existing synthetic-runner shortcuts; never invoke or rewrite their targets.
+          $shell = New-Object -ComObject WScript.Shell
+          $desk = $shell.CreateShortcut($desktopLink)
+          $docs = $shell.CreateShortcut($docsLink)
+          if ($desk.TargetPath -ne (Join-Path $dir 'Open ING.cmd') -or $docs.TargetPath -ne (Join-Path $dir 'README.md')) { throw 'Incorrect Start Menu shortcut target.' }
+          $cli = Join-Path $dir 'ing.cmd'
+          $runtime = & $cli doctor | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or -not $runtime.python_supported) { throw 'Installed runtime check failed.' }
           $runtime.runtime | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE 'msi-candidate/test-runtime.txt')
-          & integrations/windows/tests/smoke-ing.ps1 -ExpectedCommandDirectory $dir
+          & integrations/windows/tests/smoke-ing.ps1 -ExpectedCommandDirectory $dir -CommandPath $cli
+          if (Get-Command ing -ErrorAction SilentlyContinue) { throw 'Unexpected PATH launcher; MSI should not register one.' }
           $log = Join-Path $work 'uninstall.log'
           $args = @('/x',('"{0}"' -f $msi),'/qn','/norestart','/l*v',('"{0}"' -f $log))
           $p = Start-Process -FilePath msiexec.exe -ArgumentList $args -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 80; throw "MSI uninstall failed: $($p.ExitCode)" }
-          if (Test-Path "$dir/ing.pyz") { throw 'ING application remains after MSI remove.' }
-          $rawPathAfter = Get-RawUserPath
-          $userPathAfter = [string][Environment]::GetEnvironmentVariable('Path','User')
-          # Preserve the cleanup gate and add exact synthetic-runner-only diagnostics.
-          Write-Output ('User PATH before (raw): ' + ($rawPathBefore | ConvertTo-Json -Compress))
-          Write-Output ('User PATH after (raw): ' + ($rawPathAfter | ConvertTo-Json -Compress))
-          if ($rawPathAfter.Kind -cne $rawPathBefore.Kind -or [string]$rawPathAfter.Value -cne [string]$rawPathBefore.Value -or $userPathAfter -cne $userPathBefore) { throw 'Original user PATH was not restored; inspect raw path/type diagnostics.' }
-          if ([Environment]::GetEnvironmentVariable('Path','Machine') -ne $machinePathBefore) { throw 'Unexpected machine PATH change.' }
-          $env:Path = $processPathBefore
+          if ((Test-Path "$dir/ing.pyz") -or (Test-Path $desktopLink) -or (Test-Path $docsLink)) { throw 'Owned application files or shortcuts remain after MSI remove.' }
+          Assert-UnchangedPaths 'Uninstall'
+          Write-Output 'PASS: per-user shortcuts and CLI, uninstall, exact raw user/machine PATH kind/value and process PATH unchanged.'
       - name: Generate manifest from the exact MSI and validate if WinGet is already available
         shell: pwsh
         run: |
@@ -168,7 +185,7 @@ jobs:
             $state = 'WinGet manifest validation passed; actual WinGet installation is not qualified.'
           }
           $testedRuntime = (Get-Content "$out/test-runtime.txt" -Raw).Trim()
-          @("PASS: unsigned per-user MSI installation, installed CLI smoke and uninstall with original PATH restored on disposable Windows x64; actual launcher runtime Python $testedRuntime.", 'Python 3.13 was available as a separate setup dependency; the launcher chooses the available Python runtime. No bundled Python runtime; direct MSI users need Python separately. GUI not qualified.', $state, 'Manifest URL is intended for a future reviewed release asset; not yet a public installer or WinGet catalog listing. LocalManifestFiles settings were not enabled or changed.') | Set-Content -Encoding utf8 "$out/QUALIFICATION.txt"
+          @("PASS: unsigned per-user MSI installation, explicit full-path CLI and Start Menu shortcuts with uninstall and original user/machine PATH unchanged exactly on disposable Windows x64; actual launcher runtime Python $testedRuntime.", 'Python 3.13 was available as a separate setup dependency; the launcher chooses the available Python runtime. No bundled Python runtime; direct MSI users need Python separately. GUI not qualified.', $state, 'Manifest URL is intended for a future reviewed release asset; not yet a public installer or WinGet catalog listing. LocalManifestFiles settings were not enabled or changed.') | Set-Content -Encoding utf8 "$out/QUALIFICATION.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: ING-0.1.2-msi-qualified-candidate
