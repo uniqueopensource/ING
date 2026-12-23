@@ -9,6 +9,11 @@ on:
         required: false
         type: boolean
         default: false
+      windows_arm_only:
+        description: Rerun only Windows ARM64 (overrides windows_only)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(inputs.windows_only && '[{"runner":"windows-2025","platform":"win32-x64-archive"},{"runner":"windows-11-arm","platform":"win32-arm64-archive"}]' || '[{"runner":"ubuntu-24.04","platform":"linux-x64"},{"runner":"ubuntu-24.04-arm","platform":"linux-arm64"},{"runner":"windows-2025","platform":"win32-x64-archive"},{"runner":"windows-11-arm","platform":"win32-arm64-archive"},{"runner":"macos-15-intel","platform":"darwin"},{"runner":"macos-15","platform":"darwin-arm64"}]') }}
+          ${{ fromJSON(inputs.windows_arm_only && '[{"runner":"windows-11-arm","platform":"win32-arm64-archive"}]' || inputs.windows_only && '[{"runner":"windows-2025","platform":"win32-x64-archive"},{"runner":"windows-11-arm","platform":"win32-arm64-archive"}]' || '[{"runner":"ubuntu-24.04","platform":"linux-x64"},{"runner":"ubuntu-24.04-arm","platform":"linux-arm64"},{"runner":"windows-2025","platform":"win32-x64-archive"},{"runner":"windows-11-arm","platform":"win32-arm64-archive"},{"runner":"macos-15-intel","platform":"darwin"},{"runner":"macos-15","platform":"darwin-arm64"}]') }}
     defaults:
       run:
         working-directory: integrations/vscode

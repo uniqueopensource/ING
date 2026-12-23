@@ -168,6 +168,10 @@ jobs:
           if ((Test-Path "$dir/ing.pyz") -or (Test-Path $desktopLink) -or (Test-Path $docsLink)) { throw 'Owned application files or shortcuts remain after MSI remove.' }
           Assert-UnchangedPaths 'Uninstall'
           Write-Output 'PASS: per-user shortcuts and CLI, uninstall, exact raw user/machine PATH kind/value and process PATH unchanged.'
+          # smoke-ing explicitly asserts expected nonzero native command results.
+          # GitHub's PowerShell wrapper uses the last native exit status after this
+          # script, so report 0 only after every assertion and uninstall passed.
+          exit 0
       - name: Generate manifest from the exact MSI and validate if WinGet is already available
         shell: pwsh
         run: |

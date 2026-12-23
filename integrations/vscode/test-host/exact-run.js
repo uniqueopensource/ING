@@ -54,7 +54,7 @@ async function main(){
     await runTests({
       vscodeExecutablePath:executable,platform:target,extensionDevelopmentPath:harness,
       extensionTestsPath:path.resolve(__dirname,'exact-suite.js'),
-      extensionTestsEnv:{ING_EXACT_EXTENSIONS_DIR:extensions,ING_EXACT_PLATFORM:target},
+      extensionTestsEnv:{ING_EXACT_EXTENSIONS_DIR:extensions,ING_EXACT_PLATFORM:target,ING_EXACT_FIXTURE_PARENT:root},
       enableWorkspaceTrust:true,
       launchArgs:['--skip-welcome','--skip-release-notes',...profile]
     });
@@ -68,7 +68,7 @@ async function main(){
     },null,2)+'\n');
     await fs.writeFile(path.join(out,'SHA256SUMS'),SHA+'  ING-0.1.2-vscode.vsix\n');
   } finally {
-    await fs.rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:300});
+    await fs.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});
   }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

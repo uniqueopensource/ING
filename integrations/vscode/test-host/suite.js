@@ -18,7 +18,10 @@ async function run(){
   const commands=await vscode.commands.getCommands(true);
   assert.ok(commands.includes('uniqueoss.ing.inspectEvidence'));
   assert.ok(commands.includes('uniqueoss.ing.inspectActive'));
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ing files – 数据 '));
+  // Exact published-host runner owns this disposable parent and removes it only
+  // after the real editor process has exited. Standalone host tests still own their fixtures.
+  const fixtureParent=process.env.ING_EXACT_FIXTURE_PARENT;
+  const root=await fs.mkdtemp(path.join(fixtureParent||os.tmpdir(),'ing files – 数据 '));
   try {
     const sample={
       format:'ing/1', project:'editor',requirements:[{id:'r1',text:'test'}],sources:[],
@@ -80,7 +83,7 @@ async function run(){
     assert.deepEqual(await vscode.commands.executeCommand('uniqueoss.ing.inspectActive'),{ok:false,reason:'no-active-saved-file'});
     console.log('ING real editor host PASS: registered commands, actual active selection invocation, Unicode path, local JSON language/schema diagnostic, malformed/oversized/unsaved rejection and unchanged disk bytes.');
   } finally {
-    await fs.rm(root,{recursive:true,force:true});
+    if (!fixtureParent) await fs.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:250});
   }
 }
 module.exports={run};
