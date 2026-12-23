@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $hash = (Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 @'
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.9.0.schema.json
 PackageIdentifier: UniqueOSS.ING
 PackageVersion: 0.1.2
 DefaultLocale: en-US
@@ -10,6 +11,7 @@ ManifestType: version
 ManifestVersion: 1.9.0
 '@ | Set-Content -Encoding utf8 (Join-Path $OutDir 'UniqueOSS.ING.yaml')
 @"
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 PackageIdentifier: UniqueOSS.ING
 PackageVersion: 0.1.2
 InstallerType: msi
@@ -37,6 +39,7 @@ ManifestType: installer
 ManifestVersion: 1.9.0
 "@ | Set-Content -Encoding utf8 (Join-Path $OutDir 'UniqueOSS.ING.installer.yaml')
 @'
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
 PackageIdentifier: UniqueOSS.ING
 PackageVersion: 0.1.2
 PackageLocale: en-US
