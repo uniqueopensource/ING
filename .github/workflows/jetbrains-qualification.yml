@@ -42,6 +42,15 @@ jobs:
           set -euo pipefail
           test -n "$(find build/test-results/test -type f -name 'TEST-*.xml' -print -quit)"
           test -n "$(find build/reports/pluginVerifier -type f -print -quit)"
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          archives = list(Path("build/distributions").glob("*.zip"))
+          assert len(archives) == 1, "Expected exactly one plugin archive"
+          with ZipFile(archives[0]) as archive:
+              assert archive.namelist().count("ing-jetbrains/LICENSE") == 1
+              assert archive.read("ing-jetbrains/LICENSE") == Path("LICENSE").read_bytes()
+          PY
           sha256sum build/distributions/*.zip > build/distributions/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

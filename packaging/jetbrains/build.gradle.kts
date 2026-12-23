@@ -55,3 +55,9 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// BuildPluginTask already places every source under archiveBaseName (ing-jetbrains).
+// Preserve the original project's Apache-2.0 license in the distributed plugin root.
+tasks.named<org.jetbrains.intellij.platform.gradle.tasks.BuildPluginTask>("buildPlugin") {
+    from(layout.projectDirectory.file("LICENSE"))
+}
