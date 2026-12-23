@@ -1,0 +1,58 @@
+name: Nix candidate qualification (ing 0.1.2)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install official pinned Nix without extra trust or KVM changes
+        uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63
+        with:
+          installer-version: '2.33.3'
+          trust-runner-user: 'false'
+          enable-kvm: 'false'
+          github-token: ''
+          add-channel: 'false'
+          init: 'yes'
+      - name: Build exact sdist through pinned Nixpkgs and install in isolated profile
+        shell: bash
+        env:
+          NIXPKGS: https://github.com/NixOS/nixpkgs/archive/1fbe61b5b2777efca71359c92e61e1a638760997.tar.gz
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          mkdir -p qualification-output
+          (
+            uname -sm
+            nix --version
+            echo "Nixpkgs commit: 1fbe61b5b2777efca71359c92e61e1a638760997"
+            out="$(nix-build --no-out-link -I "nixpkgs=$NIXPKGS" packaging/extra/native-candidates/nix/default.nix)"
+            test -x "$out/bin/ing"
+            case "$out" in /nix/store/*) ;; *) exit 1 ;; esac
+            profile="$RUNNER_TEMP/ing-nix-profile"
+            test ! -e "$profile"
+            nix-env --profile "$profile" --install "$out"
+            nix-env --profile "$profile" --query
+            test -x "$profile/bin/ing"
+            env -u PYTHONPATH -u PYTHONHOME python3 packaging/extra/native-candidates/smoke.py "$profile/bin/ing"
+            echo "Scope: local store/profile CLI qualification; not a Nixpkgs listing or GUI test."
+          ) | tee qualification-output/nix.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ing-nix-${{ matrix.runner }}
+          path: qualification-output/nix.txt
+          if-no-files-found: error
+          retention-days: 7

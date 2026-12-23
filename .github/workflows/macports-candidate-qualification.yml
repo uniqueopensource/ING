@@ -1,0 +1,71 @@
+name: MacPorts candidate qualification (ing 0.1.2)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      MACPORTS_PKG: MacPorts-2.12.7-15-Sequoia.pkg
+      MACPORTS_PKG_SHA256: 87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify and install official MacPorts package on disposable runner only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          test ! -e /opt/local
+          test ! -x /opt/local/bin/port
+          xcode-select -p
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 \
+            "https://distfiles.macports.org/MacPorts/$MACPORTS_PKG" -o "$MACPORTS_PKG"
+          printf '%s  %s\n' "$MACPORTS_PKG_SHA256" "$MACPORTS_PKG" | shasum -a 256 -c -
+          pkgutil --check-signature "$MACPORTS_PKG"
+          spctl --assess --type install --verbose=2 "$MACPORTS_PKG"
+          sudo installer -pkg "$MACPORTS_PKG" -target /
+          /opt/local/bin/port version
+          /opt/local/bin/port version | grep -F '2.12.7'
+          sudo /opt/local/bin/port -v sync
+      - name: Lint, test and install exact Portfile from local source candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          portdir="$GITHUB_WORKSPACE/packaging/extra/native-candidates/macports/devel/uniqueoss-ing"
+          mkdir -p qualification-output
+          test -f "$portdir/Portfile"
+          test ! -e /opt/local/bin/ing
+          (
+            sw_vers
+            uname -m
+            /opt/local/bin/port version
+            /opt/local/bin/port -D "$portdir" lint --nitpick
+            sudo /opt/local/bin/port -D "$portdir" test
+            sudo /opt/local/bin/port -D "$portdir" install
+            /opt/local/bin/port installed uniqueoss-ing
+            /opt/local/bin/port contents uniqueoss-ing
+            test -x /opt/local/bin/ing
+            env -u PYTHONPATH -u PYTHONHOME python3 packaging/extra/native-candidates/smoke.py /opt/local/bin/ing
+            sudo /opt/local/bin/port uninstall uniqueoss-ing
+            test ! -e /opt/local/bin/ing
+            echo "Scope: local port CLI build, test, install and removal; not a MacPorts archive listing or GUI test."
+          ) | tee qualification-output/macports.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ing-macports-${{ matrix.runner }}
+          path: qualification-output/macports.txt
+          if-no-files-found: error
+          retention-days: 7
