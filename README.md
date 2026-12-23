@@ -1,7 +1,7 @@
 # ING
 **Intent graph for verified work reuse.**
 
-Source is available for cross-platform qualification. Packaged public releases and production-readiness claims are pending. See [qualification scope](QUALIFICATION.md).
+Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Packaged public releases are pending.
 
 An open, local change-impact planner. Define what each deliverable depends on.
 Capture the verified outputs. When a requirement or input changes, ING identifies
