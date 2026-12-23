@@ -41,7 +41,17 @@ async function run(){
     await fs.writeFile(wrong,JSON.stringify({...sample,format:'wrong'}));
     const wrongDoc=await vscode.workspace.openTextDocument(vscode.Uri.file(wrong));
     await vscode.window.showTextDocument(wrongDoc);
-    await waitFor(()=>errors(wrongDoc.uri).some(d=>/ing\/1|allowed values|must be equal/i.test(d.message)),'local manifest schema diagnostic');
+    // The VS Code JSON language service defaults schema mismatch diagnostics to Warning,
+    // distinct from syntax Error diagnostics. Still require the exact schema-value message.
+    assert.equal(wrongDoc.languageId,'json');
+    try {
+      await waitFor(()=>vscode.languages.getDiagnostics(wrongDoc.uri).some(d=>
+        [vscode.DiagnosticSeverity.Warning,vscode.DiagnosticSeverity.Error].includes(d.severity) &&
+        /ing\/1|allowed values|must be equal/i.test(d.message)),'local manifest schema diagnostic');
+    } catch (e) {
+      console.error('Synthetic manifest diagnostics:',vscode.languages.getDiagnostics(wrongDoc.uri).map(d=>({severity:d.severity,message:d.message})));
+      throw e;
+    }
     assert.deepEqual(await vscode.commands.executeCommand('uniqueoss.ing.inspectActive'),{ok:false,reason:'unsupported-file'});
     const broken=path.join(root,'broken.ing');
     await fs.writeFile(broken,'{"format": ');

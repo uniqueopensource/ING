@@ -11,6 +11,7 @@ async function main() {
     await fs.mkdir(path.join(root,'extensions'),{recursive:true});
     await fs.writeFile(path.join(user,'settings.json'),JSON.stringify({
       'telemetry.telemetryLevel':'off',
+      'chat.disableAIFeatures':true,
       'update.mode':'none',
       'extensions.autoCheckUpdates':false,
       'extensions.autoUpdate':false,
