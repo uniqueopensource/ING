@@ -21,7 +21,7 @@ jobs:
       - name: Install official pinned Nix without extra trust or KVM changes
         uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63
         with:
-          installer-version: '2.33.3'
+          installer-version: '2.36.0'
           trust-runner-user: 'false'
           enable-kvm: 'false'
           github-token: ''

@@ -44,9 +44,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          portdir="$GITHUB_WORKSPACE/packaging/extra/native-candidates/macports/devel/uniqueoss-ing"
+          source_portfile="$GITHUB_WORKSPACE/packaging/extra/native-candidates/macports/devel/uniqueoss-ing/Portfile"
+          test -f "$source_portfile"
+          # MacPorts normally builds under its own dedicated user; stage only
+          # this public Portfile into a fresh traversable disposable directory.
+          staging="$(mktemp -d /tmp/ing-macports.XXXXXX)"
+          chmod 0755 "$staging"
+          portdir="$staging/devel/uniqueoss-ing"
+          install -d -m 0755 "$portdir"
+          install -m 0644 "$source_portfile" "$portdir/Portfile"
+          cmp "$source_portfile" "$portdir/Portfile"
           mkdir -p qualification-output
-          test -f "$portdir/Portfile"
           test ! -e /opt/local/bin/ing
           (
             sw_vers
