@@ -120,9 +120,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          runuser -u ingtester -- env LC_ALL=C.UTF-8 bash -eu -c '
-            test "$(command -v ing)" = /usr/bin/ing
-            test "$(ing --version)" = "ING 0.1.2"
+          runuser -u ingtester -- env PATH=/usr/bin:/bin LC_ALL=C.UTF-8 bash -eux -c '
+            installed="$(command -v ing)"
+            printf "Installed entry point: %s\n" "$installed"
+            test "$(readlink -f "$installed")" = "$(readlink -f /usr/bin/ing)"
+            version="$(ing --version)"
+            printf "Installed version: %s\n" "$version"
+            test "$version" = "ING 0.1.2"
             mkdir "$HOME/My files – 数据"
             cd "$HOME/My files – 数据"
             ing doctor
