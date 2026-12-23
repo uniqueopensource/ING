@@ -1,0 +1,127 @@
+name: Linux package qualification (ING 0.1.2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "After all package-manager checks pass, attach the tested Debian package to existing v0.1.2 release (no replacement)"
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_SHA256: d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c
+  UPSTREAM_URL: https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      package_sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and inspect verified portable package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packaging/linux
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 -o ING-Portable.zip "$UPSTREAM_URL"
+          printf '%s  %s\n' "$UPSTREAM_SHA256" ING-Portable.zip | sha256sum -c -
+          sh build-deb.sh
+          dpkg-deb -I uniqueoss-ing_0.1.2-1_all.deb
+          dpkg-deb -c uniqueoss-ing_0.1.2-1_all.deb
+          sh smoke-deb.sh
+          mkdir -p ../../linux-output
+          cp uniqueoss-ing_0.1.2-1_all.deb ../../linux-output/
+          cd ../../linux-output
+          sha256sum uniqueoss-ing_0.1.2-1_all.deb > ING-Debian-SHA256SUMS.txt
+          echo "sha256=$(sha256sum uniqueoss-ing_0.1.2-1_all.deb | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-deb
+          path: linux-output/
+          if-no-files-found: error
+          retention-days: 7
+
+  test-deb:
+    needs: build-deb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      EXPECTED_PACKAGE_SHA256: ${{ needs.build-deb.outputs.package_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-0.1.2-deb
+          path: linux-output
+      - name: Verify package integrity and clean runner state
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd linux-output
+          printf '%s  %s\n' "$EXPECTED_PACKAGE_SHA256" uniqueoss-ing_0.1.2-1_all.deb | sha256sum -c -
+          sha256sum -c ING-Debian-SHA256SUMS.txt
+          if command -v ing >/dev/null || dpkg-query -W -f='${db:Status-Status}' uniqueoss-ing 2>/dev/null | grep -qx installed; then
+            echo 'Unexpected pre-existing ING command or package; refusing to replace it.' >&2
+            exit 1
+          fi
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 -o ../packaging/linux/ING-Portable.zip "$UPSTREAM_URL"
+      - name: Install and test package using apt on disposable GitHub-hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "./linux-output/uniqueoss-ing_0.1.2-1_all.deb"
+          test "$(command -v ing)" = /usr/bin/ing
+          sh packaging/linux/smoke-deb.sh | tee linux-output/installed-smoke.log
+          sudo apt-get remove -y uniqueoss-ing
+          test ! -e /usr/bin/ing
+          test ! -e /usr/share/uniqueoss-ing/ing.pyz
+          printf '%s\n' 'PASS: clean apt installation and removal; CLI only, GUI not qualified.' | tee -a linux-output/installed-smoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-deb-test-${{ matrix.runner }}
+          path: linux-output/installed-smoke.log
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-tested-deb:
+    needs: [build-deb, test-deb]
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'uniqueopensource/ING' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      EXPECTED_PACKAGE_SHA256: ${{ needs.build-deb.outputs.package_sha256 }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-0.1.2-deb
+          path: linux-output
+      - name: Attach tested package and checksum to existing public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd linux-output
+          printf '%s  %s\n' "$EXPECTED_PACKAGE_SHA256" uniqueoss-ing_0.1.2-1_all.deb | sha256sum -c -
+          sha256sum -c ING-Debian-SHA256SUMS.txt
+          test "$(gh release view v0.1.2 --repo uniqueopensource/ING --json isDraft --jq .isDraft)" = false
+          # No --clobber: an existing asset causes failure, rather than replacement.
+          gh release upload v0.1.2 --repo uniqueopensource/ING uniqueoss-ing_0.1.2-1_all.deb ING-Debian-SHA256SUMS.txt
