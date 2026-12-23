@@ -1,0 +1,109 @@
+name: Publish qualified Arch direct-download asset (ING 0.1.2)
+
+# Manual, exact prior qualification artifact only; never builds or submits to AUR.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: uniqueopensource/ING
+    steps:
+      - name: Verify exact successful prior run and download its retained artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51343325835 > run.json
+          jq -e '.id == 51343325835 and .status == "completed" and .conclusion == "success" and .head_sha == "6b38065848ee8b2cdc84521d4172f0f944662968" and .path == ".github/workflows/arch-qualification.yml"' run.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/runs/51343325835/jobs > jobs.json
+          jq -e '.total_count == 2 and ([.jobs[] | select(.conclusion == "success") | .name] | sort == ["build","clean-install"])' jobs.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17666976577 > artifact.json
+          jq -e '.id == 17666976577 and .name == "ING-0.1.2-arch-qualified-candidate" and .expired == false and .workflow_run.id == 51343325835 and .workflow_run.head_sha == "6b38065848ee8b2cdc84521d4172f0f944662968" and .digest == "sha256:30e0fde61ad8b6b45dbf27e149e2f27f07ef6cfe0a16e4305fdbd704b480be79"' artifact.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17666976577/zip > qualified.zip
+          printf '%s  %s\n' '30e0fde61ad8b6b45dbf27e149e2f27f07ef6cfe0a16e4305fdbd704b480be79' qualified.zip | sha256sum -c -
+      - name: Verify package bytes, metadata, license and qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from hashlib import sha256
+          filename = 'uniqueoss-ing-0.1.2-1-any.pkg.tar.zst'
+          expected = '653ba1a818e046bbb2566f07629d97a8c725e09e368209f8c22cee8a508aedc1'
+          with ZipFile('qualified.zip') as z:
+              names = z.namelist()
+              assert names.count(filename) == 1
+              data = z.read(filename)
+              assert sha256(data).hexdigest() == expected
+              assert z.read('SHA256SUMS').decode().strip() == f'{expected}  {filename}'
+              assert z.read('QUALIFICATION.txt').decode().startswith('PASS:')
+              assert z.read('test-runtime.txt').decode().strip() == 'Python 3.14.10'
+              src = z.read('.SRCINFO').decode()
+              assert 'pkgver = 0.1.2' in src and 'pkgrel = 1' in src
+              assert 'cf9c0accb93506fc122d903e9dd2fefe9fd3b1626bad0cd43ef634c77634615b' in src
+              assert 'Ran 79 tests' in z.read('build.log').decode()
+              assert 'Installed version: ING 0.1.2' in z.read('install-smoke.log').decode()
+              assert not any(' E:' in line for line in z.read('namcap.log').decode().splitlines())
+          out = Path('release-assets')
+          (out / filename).write_bytes(data)
+          (out / 'ING-Arch-SHA256SUMS.txt').write_text(f'{expected}  {filename}\n', encoding='utf-8')
+          (out / 'ING-Arch-QUALIFICATION.txt').write_text(
+              'ING 0.1.2-1 for Arch Linux: unsigned direct-download test package.\n'
+              'Exact qualified artifact from run 51343325835, both jobs passed.\n'
+              'Source tests: 79 passed; clean Arch Linux x86_64 container, Python 3.14.10.\n'
+              'License: Apache-2.0, included in distribution metadata.\n'
+              'This pure-Python package was built for the Python 3.14 site-packages layout.\n'
+              'Use only with a compatible Arch Python 3.14 environment; future rolling Python releases need rebuild/test.\n'
+              'The package is not an AUR submission or signed release; GUI not qualified.\n'
+              'Namcap emitted no errors; warnings remained for proposed maintainer tag and Python reference detection.\n'
+              'Runtime installation and executable tests passed in a separate container.\n'
+              'Qualification: https://github.com/uniqueopensource/ING/actions/runs/51343325835\n',
+              encoding='utf-8')
+          PY
+          pkg=release-assets/uniqueoss-ing-0.1.2-1-any.pkg.tar.zst
+          tar --zstd -xOf "$pkg" .PKGINFO > pkginfo
+          grep -Fx 'pkgname = uniqueoss-ing' pkginfo
+          grep -Fx 'pkgver = 0.1.2-1' pkginfo
+          grep -Fx 'arch = any' pkginfo
+          grep -Fx 'license = Apache-2.0' pkginfo
+          grep -Fx 'depend = python' pkginfo
+          tar --zstd -xOf "$pkg" usr/lib/python3.14/site-packages/uniqueoss_ing-0.1.2.dist-info/licenses/LICENSE > included-license
+          printf '%s  %s\n' 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30' included-license | sha256sum -c -
+          tar --zstd -tf "$pkg" > package-files
+          grep -Fx 'usr/bin/ing' package-files
+          (cd release-assets && sha256sum -c ING-Arch-SHA256SUMS.txt)
+      - name: Upload only missing assets to the existing tagged release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/releases/tags/v0.1.2 > release.json
+          jq -e '.id == 494571705 and .tag_name == "v0.1.2" and .draft == false and .prerelease == true' release.json >/dev/null
+          for path in release-assets/*; do
+            name="$(basename "$path")"
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+              echo "Existing asset $name; refusing to overwrite or alter this release." >&2
+              exit 1
+            fi
+          done
+          # Without --clobber, a conflicting existing asset will cause an error.
+          gh release upload v0.1.2 \
+            release-assets/uniqueoss-ing-0.1.2-1-any.pkg.tar.zst \
+            release-assets/ING-Arch-SHA256SUMS.txt \
+            release-assets/ING-Arch-QUALIFICATION.txt \
+            --repo uniqueopensource/ING
