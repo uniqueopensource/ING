@@ -1,0 +1,32 @@
+{
+  "versions": {
+    "uniqueoss-ing": "0.1.1",
+    "unique-sheetreview": "0.1.0",
+    "openpyxl": "3.1.5"
+  },
+  "baseline_findings": 5,
+  "revised_findings": 3,
+  "plan": {
+    "inventory-findings": "reuse",
+    "inventory-workbook": "reuse",
+    "orders-findings": "redo",
+    "combined": "redo",
+    "orders-workbook": "redo"
+  },
+  "json_and_workbook_semantics_match_full_rebuild": true,
+  "inventory_bytes_unchanged": true,
+  "missing_input": {
+    "inventory-findings": "reuse",
+    "inventory-workbook": "reuse",
+    "orders-findings": "review",
+    "combined": "review",
+    "orders-workbook": "review"
+  },
+  "omitted_rule_link_limitation_demonstrated": true,
+  "one_run_timing_ms": {
+    "planning": 4.598,
+    "selective_work": 26.684,
+    "full_work": 35.826
+  },
+  "scope": "Installed packages, fictional CSV values, explicit local harness. No claim about arbitrary workflows or production time saved."
+}

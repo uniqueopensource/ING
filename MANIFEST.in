@@ -1,0 +1,8 @@
+include LICENSE README.md SECURITY.md CHANGELOG.md
+recursive-include spec *.md *.json
+recursive-include examples *.ing *.csv *.json *.txt *.md
+recursive-include tests *.py
+
+recursive-include scripts *.py
+recursive-include acceptance *.py *.txt *.md *.json
+recursive-include launchers *.sh *.cmd

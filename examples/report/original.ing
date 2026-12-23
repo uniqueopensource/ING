@@ -1,0 +1,106 @@
+{
+  "format": "ing/1",
+  "project": "monthly-report",
+  "title": "Monthly order report",
+  "requirements": [
+    {
+      "id": "clean",
+      "text": "Validate the three order records and retain all rows."
+    },
+    {
+      "id": "total",
+      "text": "Report the sum of all order amounts in cents."
+    },
+    {
+      "id": "summary",
+      "text": "Summarize the total and describe its scope."
+    }
+  ],
+  "sources": [
+    {
+      "id": "orders",
+      "path": "orders.csv"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "clean",
+      "title": "Validated records",
+      "requirements": [
+        "clean"
+      ],
+      "sources": [
+        "orders"
+      ],
+      "depends_on": [],
+      "artifact": "clean.csv",
+      "checks": [
+        {
+          "kind": "csv_rows",
+          "min": 3,
+          "max": 3
+        },
+        {
+          "kind": "csv_sum",
+          "column": "cents",
+          "equals": 6000
+        }
+      ]
+    },
+    {
+      "id": "total",
+      "title": "Order total",
+      "requirements": [
+        "total"
+      ],
+      "sources": [],
+      "depends_on": [
+        "clean"
+      ],
+      "artifact": "total.json",
+      "checks": [
+        {
+          "kind": "json_equals",
+          "pointer": "/total_cents",
+          "value": 6000
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "title": "Report summary",
+      "requirements": [
+        "summary"
+      ],
+      "sources": [],
+      "depends_on": [
+        "total"
+      ],
+      "artifact": "summary.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "6000"
+        }
+      ]
+    },
+    {
+      "id": "validation",
+      "title": "Data validation",
+      "requirements": [
+        "clean"
+      ],
+      "sources": [
+        "orders"
+      ],
+      "depends_on": [],
+      "artifact": "validation.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "3 distinct order IDs"
+        }
+      ]
+    }
+  ]
+}

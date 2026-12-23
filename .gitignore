@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.coverage
+.ing-*.tmp
+*.ing-snapshot.json
+*.ing-plan.html
+
+.qualification/
+.install-test/
+*.pyz
