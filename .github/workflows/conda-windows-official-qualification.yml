@@ -1,0 +1,60 @@
+name: Official Conda Windows qualification (ing 0.1.2)
+
+on:
+  workflow_dispatch:
+
+# Supplemental test for the same immutable noarch artifact. The original micromamba
+# Windows Unicode argument failure remains unresolved even if this workflow passes.
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  official-conda-windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.13']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ing-noarch-0.1.2
+          path: conda-output
+          repository: uniqueopensource/ING
+          run-id: 51341368252
+          github-token: ${{ github.token }}
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2
+        with:
+          micromamba-version: '2.9.0-0'
+          environment-name: conda-installer
+          create-args: >-
+            python=3.13
+            conda=26.10.0
+          cache-downloads: false
+          cache-environment: false
+          init-shell: none
+          condarc: |
+            channels:
+              - https://conda.anaconda.org/conda-forge
+            channel_priority: strict
+      - name: Install exact artifact with official Conda and preserve Unicode CLI checks
+        shell: bash
+        env:
+          TEST_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          micromamba run -n conda-installer python \
+            packaging/extra/conda-forge/qualify_official_conda.py \
+            --python "$TEST_PYTHON" conda-output > conda-output/official-installed.json
+          cat conda-output/official-installed.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ing-official-conda-windows-py${{ matrix.python }}
+          path: conda-output/official-installed.json
+          if-no-files-found: error
+          retention-days: 7
