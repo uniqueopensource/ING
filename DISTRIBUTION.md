@@ -18,7 +18,7 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 2 | GitHub Container Registry | Public verified image, Linux amd64 CLI only; no GUI or ARM image claim. |
 | 3 | Homebrew tap | [Public tap](https://github.com/uniqueopensource/homebrew-ing); `brew install uniqueopensource/ing/ing` qualified on Apple Silicon. Intel macOS qualification in progress; Linux unqualified. |
 | 4 | Scoop bucket | Recipe prepared; runner qualification blocked; bucket not live. |
-| 5 | Conda-forge | [Qualification](https://github.com/uniqueopensource/ING/actions/runs/51341368252) built the package and passed installed CLI tests on Ubuntu and macOS with Python 3.10/3.13 (4 jobs). Windows micromamba-generated launcher failed Unicode path tests on both Python versions; official Conda supplemental test pending. Not published; maintainer review also pending. |
+| 5 | Conda-forge | [Qualification](https://github.com/uniqueopensource/ING/actions/runs/51341368252) built the package and passed installed CLI tests on Ubuntu and macOS with Python 3.10/3.13 (4 jobs). Windows micromamba-generated launcher failed Unicode path tests on both Python versions; [Official Conda supplemental test](https://github.com/uniqueopensource/ING/actions/runs/51342588251) pending. Not published; maintainer review also pending. |
 | 6 | Zenodo | Published archive, DOI [10.5281/zenodo.25567222](https://doi.org/10.5281/zenodo.25567222). |
 | 7 | Software Heritage | Archive request accepted; completion and permanent identifier pending. |
 | 8 | UniqueOSS website | Project page change merged and full Windows build passed; Firebase deployment returned 403. Not verified live. |
