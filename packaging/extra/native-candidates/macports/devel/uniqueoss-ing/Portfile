@@ -1,0 +1,39 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; -*-
+PortSystem          1.0
+PortGroup           python 1.0
+
+name                uniqueoss-ing
+version             0.1.2
+revision            0
+categories          devel python
+platforms           {darwin any}
+supported_archs     noarch
+license             Apache-2
+maintainers         nomaintainer
+description         Portable requirement graphs and verified local change-impact planning
+long_description    A local tool to validate requirement graphs and inspect which work requires rework or review.
+homepage            https://github.com/uniqueopensource/ING
+
+master_sites        https://files.pythonhosted.org/packages/ce/f8/54cad32a32eb149f6e5a4e8b5a857ce2aff9f6016f485f5bc7db4a6e14e4/
+distname            uniqueoss_ing-${version}
+
+checksums           rmd160  504a6aa2f3e35b13768c154de520e38f7da7da3e \
+                    sha256  cf9c0accb93506fc122d903e9dd2fefe9fd3b1626bad0cd43ef634c77634615b \
+                    size    53677
+
+python.default_version 313
+python.pep517       yes
+python.pep517_backend setuptools
+# Unversioned executable for this application.
+python.link_binaries_suffix
+
+test.run            yes
+python.test_framework unittest
+test.args           -s tests -v
+test.env-append     PYTHONPATH=${worksrcpath}/src
+depends_test-append port:py${python.version}-jsonschema
+
+post-destroot {
+    xinstall -d ${destroot}${prefix}/share/doc/${name}
+    xinstall -m 0644 -W ${worksrcpath} LICENSE README.md ${destroot}${prefix}/share/doc/${name}
+}
