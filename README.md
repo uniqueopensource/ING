@@ -1,4 +1,6 @@
 # ING
+
+<p align="center"><img src="assets/ing.svg" alt="ing" width="160"></p>
 **Intent graph for verified work reuse.**
 
 Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Download the [tested public release](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) or install from [PyPI](https://pypi.org/project/uniqueoss-ing/).
@@ -208,3 +210,7 @@ smoke test from the extracted source folder:
 It exercises the actual window, selection controls, capture, compare and save
 buttons with temporary fictional files. The headless suite exercises the same
 backend; it is not a substitute for display and native file-dialog testing.
+
+## Additional packaging
+
+[Container](container/README.md) and [package-manager recipes](packaging/) are undergoing native installation qualification. Use the verified GitHub release or PyPI package until those channels are confirmed.

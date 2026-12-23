@@ -1,0 +1,91 @@
+name: ING container qualification and publish
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ing-cli-container-v0.1.2
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build from verified wheel
+        run: docker build --pull --platform linux/amd64 --tag ghcr.io/uniqueopensource/ing:0.1.2 -f container/Dockerfile container/
+      - name: Test the actual CLI image
+        run: |
+          set -euo pipefail
+          image=ghcr.io/uniqueopensource/ing:0.1.2
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '10001:10001'
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64
+          input="$GITHUB_WORKSPACE/examples/report"
+          output="$(mktemp -d)"
+          chmod 755 "$output"
+          before="$(find "$input" -type f -print0 | sort -z | xargs -0 sha256sum)"
+          ing_docker() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --mount "type=bind,source=$input,target=/work,readonly" \
+              --mount "type=bind,source=$output,target=/evidence,readonly" "$image" "$@"
+          }
+          ing_docker --version
+          ing_docker doctor --root /work
+          ing_docker validate /work/original.ing
+          ing_docker snapshot /work/original.ing --root /work > "$output/baseline.json"
+          ing_docker verify /evidence/baseline.json
+          set +e
+          ing_docker plan /evidence/baseline.json /work/changed.ing --root /work --format json > "$output/plan.json"
+          result=$?
+          set -e
+          test "$result" -eq 3
+          python3 - "$output/plan.json" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert plan["counts"] == {"reuse": 2, "redo": 2, "review": 0}, plan["counts"]
+          print("Actual container planning smoke test passed")
+          PY
+          ing_docker check-plan /evidence/baseline.json /work/changed.ing /evidence/plan.json --root /work
+          test "$before" = "$(find "$input" -type f -print0 | sort -z | xargs -0 sha256sum)"
+      - name: Save the qualified image
+        run: |
+          mkdir qualified-image
+          docker save ghcr.io/uniqueopensource/ing:0.1.2 -o qualified-image/ing.tar
+          cd qualified-image
+          sha256sum ing.tar > ing.tar.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qualified-ing-container
+          path: qualified-image/
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: qualified-ing-container
+          path: qualified-image
+      - name: Import qualified image
+        run: |
+          cd qualified-image
+          sha256sum --check ing.tar.sha256
+          docker load --input ing.tar
+      - name: Publish the qualified image to GHCR only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push ghcr.io/uniqueopensource/ing:0.1.2

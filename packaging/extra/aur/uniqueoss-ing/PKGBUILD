@@ -1,0 +1,29 @@
+# Candidate recipe only; add consenting maintainer metadata before submission.
+pkgname=uniqueoss-ing
+pkgver=0.1.2
+pkgrel=1
+pkgdesc='Portable requirement graphs and verified local change-impact planning'
+arch=('any')
+url='https://github.com/uniqueopensource/ING'
+license=('Apache-2.0')
+depends=('python')
+makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+checkdepends=('python-jsonschema')
+optdepends=('tk: optional local graphical interface')
+source=("https://files.pythonhosted.org/packages/ce/f8/54cad32a32eb149f6e5a4e8b5a857ce2aff9f6016f485f5bc7db4a6e14e4/uniqueoss_ing-0.1.2.tar.gz")
+sha256sums=('cf9c0accb93506fc122d903e9dd2fefe9fd3b1626bad0cd43ef634c77634615b')
+
+build() {
+  cd "uniqueoss_ing-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "uniqueoss_ing-$pkgver"
+  PYTHONPATH="$PWD/src" python -m unittest discover -s tests -v
+}
+
+package() {
+  cd "uniqueoss_ing-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+}
