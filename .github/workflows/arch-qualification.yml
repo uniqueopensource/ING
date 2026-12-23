@@ -1,0 +1,148 @@
+name: Arch package qualification (ING 0.1.2)
+
+# Builds and tests candidates only. Does not publish to AUR or any package registry.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    container:
+      # Official Docker Hub Arch Linux base-devel, pinned linux/amd64 manifest.
+      image: docker.io/library/archlinux@sha256:9ab5aada7a50a0605f5ec839d8f8ea9213b64739cc9a0e4785d63f3b076eff28
+    steps:
+      - name: Install build and test dependencies in disposable container only
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --needed --noconfirm base-devel python python-build python-installer python-setuptools python-wheel python-jsonschema namcap
+          # makepkg itself must run as a regular, non-privileged user.
+          useradd --create-home --shell /bin/bash ingbuilder
+          install -d -m 0755 -o ingbuilder -g ingbuilder /home/ingbuilder/ing-build
+      - name: Stage checksum-pinned package recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /home/ingbuilder/ing-build/PKGBUILD <<'PKGBUILD'
+          # Candidate recipe only; add consenting maintainer metadata before submission.
+          pkgname=uniqueoss-ing
+          pkgver=0.1.2
+          pkgrel=1
+          pkgdesc='Portable requirement graphs and verified local change-impact planning'
+          arch=('any')
+          url='https://github.com/uniqueopensource/ING'
+          license=('Apache-2.0')
+          depends=('python')
+          makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+          checkdepends=('python-jsonschema')
+          optdepends=('tk: optional local graphical interface')
+          source=("https://files.pythonhosted.org/packages/ce/f8/54cad32a32eb149f6e5a4e8b5a857ce2aff9f6016f485f5bc7db4a6e14e4/uniqueoss_ing-0.1.2.tar.gz")
+          sha256sums=('cf9c0accb93506fc122d903e9dd2fefe9fd3b1626bad0cd43ef634c77634615b')
+          
+          build() {
+            cd "uniqueoss_ing-$pkgver"
+            python -m build --wheel --no-isolation
+          }
+          
+          check() {
+            cd "uniqueoss_ing-$pkgver"
+            PYTHONPATH="$PWD/src" python -m unittest discover -s tests -v
+          }
+          
+          package() {
+            cd "uniqueoss_ing-$pkgver"
+            python -m installer --destdir="$pkgdir" dist/*.whl
+          }
+          PKGBUILD
+          chmod 0644 /home/ingbuilder/ing-build/PKGBUILD
+          chown ingbuilder:ingbuilder /home/ingbuilder/ing-build/PKGBUILD
+      - name: Verify published source and build as unprivileged user with tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /home/ingbuilder/ing-build
+          runuser -u ingbuilder -- env LC_ALL=C.UTF-8 makepkg --verifysource
+          runuser -u ingbuilder -- env LC_ALL=C.UTF-8 makepkg --noconfirm --cleanbuild 2>&1 | tee build.log
+          runuser -u ingbuilder -- makepkg --printsrcinfo > .SRCINFO
+          grep -F 'pkgver = 0.1.2' .SRCINFO
+          grep -F 'cf9c0accb93506fc122d903e9dd2fefe9fd3b1626bad0cd43ef634c77634615b' .SRCINFO
+          test -f uniqueoss-ing-0.1.2-1-any.pkg.tar.zst
+          grep -E 'Ran 79 tests' build.log
+          namcap PKGBUILD uniqueoss-ing-0.1.2-1-any.pkg.tar.zst 2>&1 | tee namcap.log
+          if grep -E ' E:' namcap.log; then
+            echo 'namcap reported packaging errors; fix before qualification.' >&2
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/arch-build"
+          cp -- PKGBUILD .SRCINFO uniqueoss-ing-0.1.2-1-any.pkg.tar.zst build.log namcap.log "$GITHUB_WORKSPACE/arch-build/"
+          cd "$GITHUB_WORKSPACE/arch-build"
+          sha256sum uniqueoss-ing-0.1.2-1-any.pkg.tar.zst > SHA256SUMS
+          pacman -Q > build-package-versions.txt
+      - name: Retain unsigned build candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-arch-build-candidate
+          path: arch-build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  clean-install:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    container:
+      # Official Arch base, pinned separate linux/amd64 manifest without build toolchain.
+      image: docker.io/library/archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ING-0.1.2-arch-build-candidate
+          path: arch-build
+      - name: Verify exact candidate and install in fresh disposable runtime container
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/arch-build"
+          sha256sum -c SHA256SUMS
+          pacman -Syu --needed --noconfirm python
+          # No host package changes, no signature-policy changes. Package is a local unsigned candidate.
+          pacman -U --noconfirm ./uniqueoss-ing-0.1.2-1-any.pkg.tar.zst
+          pacman -Q uniqueoss-ing
+          test "$(pacman -Q uniqueoss-ing)" = 'uniqueoss-ing 0.1.2-1'
+          pacman -Qk uniqueoss-ing
+          useradd --create-home --shell /bin/bash ingtester
+      - name: Exercise installed executable as normal user in clean directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          runuser -u ingtester -- env LC_ALL=C.UTF-8 bash -eu -c '
+            test "$(command -v ing)" = /usr/bin/ing
+            test "$(ing --version)" = "ING 0.1.2"
+            mkdir "$HOME/My files – 数据"
+            cd "$HOME/My files – 数据"
+            ing doctor
+            ing init --project arch-test --out work.ing
+            ing validate work.ing
+            printf "Local work\n" > report.txt
+            ing snapshot work.ing --out baseline.json
+            ing verify baseline.json
+            ing plan baseline.json work.ing --format json --out plan.json
+            python -c "import json; assert json.load(open(\"plan.json\"))[\"counts\"] == {\"redo\":0,\"reuse\":1,\"review\":0}"
+            ing check-plan baseline.json work.ing plan.json
+          ' 2>&1 | tee "$GITHUB_WORKSPACE/arch-build/install-smoke.log"
+          pacman -Q > "$GITHUB_WORKSPACE/arch-build/install-package-versions.txt"
+          python --version > "$GITHUB_WORKSPACE/arch-build/test-runtime.txt"
+          printf '%s\n' 'PASS: native source tests, local unsigned package build, namcap no E: errors, checksum and separate Arch runtime container CLI checks.' 'Not qualified: graphical desktop, general Arch derivatives or future rolling Python versions, signing, publication, maintainer consent.' > "$GITHUB_WORKSPACE/arch-build/QUALIFICATION.txt"
+      - name: Retain qualified unsigned package and metadata only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-arch-qualified-candidate
+          path: arch-build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
