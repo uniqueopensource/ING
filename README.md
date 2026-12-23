@@ -3,7 +3,7 @@
 <p align="center"><img src="assets/ing.svg" alt="ing" width="160"></p>
 **Intent graph for verified work reuse.**
 
-Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Download the [tested public release](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) or install from [PyPI](https://pypi.org/project/uniqueoss-ing/).
+Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Download the [tested public release](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) or install from [PyPI](https://pypi.org/project/uniqueoss-ing/). The Linux amd64 CLI container is available on [GHCR](https://github.com/uniqueopensource/ING/pkgs/container/ing), and the software archive has a [Zenodo DOI](https://doi.org/10.5281/zenodo.25567222). See [distribution status](DISTRIBUTION.md) for confirmed and pending channels.
 
 An open, local change-impact planner. Define what each deliverable depends on.
 Capture the verified outputs. When a requirement or input changes, ING identifies
@@ -213,4 +213,4 @@ backend; it is not a substitute for display and native file-dialog testing.
 
 ## Additional packaging
 
-[Container](container/README.md) and [package-manager recipes](packaging/) are undergoing native installation qualification. Use the verified GitHub release or PyPI package until those channels are confirmed.
+The [Linux amd64 CLI container](container/README.md) passed actual image qualification and is publicly available from GHCR as `ghcr.io/uniqueopensource/ing:0.1.2`. The [package-manager recipes](packaging/) are undergoing native installation qualification. See [distribution status](DISTRIBUTION.md) for confirmed downloads, archived software and pending packaging.
