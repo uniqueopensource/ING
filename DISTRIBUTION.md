@@ -8,6 +8,7 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 - [PyPI](https://pypi.org/project/uniqueoss-ing/0.1.2/): public wheel and source distribution; install `uniqueoss-ing` via pip, pipx or uv tool (one registry).
 - [GHCR](https://github.com/uniqueopensource/ING/pkgs/container/ing): `ghcr.io/uniqueopensource/ing:0.1.2`, Linux amd64 CLI. [Actual container qualification](https://github.com/uniqueopensource/ING/actions/runs/51338042652) passed; anonymous manifest retrieval verified digest `sha256:78eecb492f8a063da7d3180a13c40753ff3b41642426e1a40b0ba9c3c57988bf`.
 - [Zenodo](https://doi.org/10.5281/zenodo.25567222): published software archive, DOI, not a package manager.
+- [Debian/Ubuntu package](https://github.com/uniqueopensource/ING/releases/download/v0.1.2/uniqueoss-ing_0.1.2-1_all.deb): verified direct-download CLI package, apt install/smoke/remove passed on Ubuntu 22.04/24.04 x64 and Ubuntu 24.04 ARM64. [Successful run](https://github.com/uniqueopensource/ING/actions/runs/51340835553); SHA-256 `693c6a5b10d39d9c4298e647229a0bc1335e7887f434a8b6c6a901f32d326f6a`. Not admitted to official distro repositories.
 
 ## Distribution roadmap (34 channels)
 
@@ -26,17 +27,17 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 11 | WinGet | No listing; supported Windows installer, clean install/uninstall and package manifest review required. |
 | 12 | Chocolatey | No listing; package, clean installation, validation and moderation required. |
 | 13 | Microsoft Store | No ING app listing; packaged Windows app, signing and Store certification required. |
-| 14 | Standalone EXE/MSIX | Native Windows CLI rerun [passed](https://github.com/uniqueopensource/ING/actions/runs/51340038154); standalone installer signing and clean install/uninstall qualification remain separate. |
+| 14 | Standalone EXE/MSIX | Native Windows CLI rerun [passed](https://github.com/uniqueopensource/ING/actions/runs/51340038154); native archive withheld for missing runtime redistribution notices. Installer signing and clean installation remain separate. |
 | 15 | Snap Store | No snap; confined build, explicit folder access, amd64/arm64 qualification and store review needed. |
 | 16 | Flathub | No Flatpak listing; app identity, manifest, AppStream, sandboxed desktop testing and maintainer review needed. |
 | 17 | AppImage | No released AppImage; self-contained Python/Tk bundling, FUSE/clean-host test needed. |
 | 18 | Arch Linux AUR | Source candidate tested; native PKGBUILD/makepkg install and publisher review pending. |
 | 19 | Nixpkgs | No package; reproducible derivation, native checks and maintainer review needed. |
-| 20 | Debian/Ubuntu .deb | Candidate build/extraction passed. [Qualification run](https://github.com/uniqueopensource/ING/actions/runs/51340180466) installed via apt but failed installed smoke invocation on three hosts; the invocation has been corrected, and a new qualification result is pending. No release attachment yet. Official Debian archive review is separate. |
+| 20 | Debian/Ubuntu .deb | [Direct-download .deb is live](https://github.com/uniqueopensource/ING/releases/download/v0.1.2/uniqueoss-ing_0.1.2-1_all.deb), all three clean apt test jobs and attachment completed in [qualification run](https://github.com/uniqueopensource/ING/actions/runs/51340835553). Official Debian archive review remains separate. |
 | 21 | Fedora/RHEL RPM / COPR | RPM spec candidate; isolated rpm build, DNF install/remove, maintainer or COPR publishing pending. |
 | 22 | openSUSE Build Service | No package; distribution-specific build, native install tests and project authorization needed. |
 | 23 | GNU Guix | No package; reproducible recipe, dependency verification, native tests and maintainer review needed. |
-| 24 | Native macOS .app/.dmg | Native qualification does not establish app bundle signing, notarization, compatibility or installer testing; no DMG release yet. |
+| 24 | Native macOS .app/.dmg | Functional CLI archives passed but withheld for incomplete runtime redistribution notices. App bundle signing, notarization and installer testing remain pending; no DMG release. |
 | 25 | Mac App Store | No listing; developer membership, signing, sandbox compliance, packaging and review required. |
 | 26 | MacPorts | No port; validated Portfile, native installation and maintainer review required. |
 | 27 | Homebrew Core | No formula accepted; separate Core eligibility, stable qualification and review pending. |
@@ -48,4 +49,4 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 33 | Docker MCP Catalog | No catalog listing; real MCP server, packaging, tests and catalog review required. |
 | 34 | Cursor / other MCP clients | No integration claim; real tested MCP server/client compatibility and user-selected setup required. |
 
-Original qualification evidence remains in [QUALIFICATION.md](QUALIFICATION.md). Self-contained native CLI candidate archives passed on Linux x64/ARM64 and macOS x64/ARM64 in [the original run](https://github.com/uniqueopensource/ING/actions/runs/51339012341), and the [Windows x64 rerun](https://github.com/uniqueopensource/ING/actions/runs/51340038154) passed. These archives are unsigned, not MSI/MSIX or DMG installers, and require bundled dependency redistribution and notice review before publication. Native installer, manual file picker and registry-specific qualification do not follow automatically from these tests. This ledger records evidence, not a promise of availability. No new ING application version was created for these distribution checks.
+Original qualification evidence remains in [QUALIFICATION.md](QUALIFICATION.md). Self-contained native CLI candidate archives passed on Linux x64/ARM64 and macOS x64/ARM64 in [the original run](https://github.com/uniqueopensource/ING/actions/runs/51339012341), and the [Windows x64 rerun](https://github.com/uniqueopensource/ING/actions/runs/51340038154) passed. These unsigned archives are withheld: exact archive inspection found missing third-party runtime notices and unverified redistribution provenance. See [native redistribution prerequisites and exact hashes](packaging/NATIVE-REDISTRIBUTION.md). They are not MSI/MSIX or DMG installers. Native installer, manual file picker and registry-specific qualification do not follow automatically from these tests. This ledger records evidence, not a promise of availability. No new ING application version was created for these distribution checks.

@@ -15,7 +15,10 @@ concurrency:
 
 jobs:
   verify-archives:
-    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main' && inputs.redistribution_reviewed
+    # HOLD: exact pinned archives lack required third-party redistribution notices.
+    # Rebuild and qualify new archives, pin their IDs and hashes, and review their
+    # notices before re-enabling this job. A checkbox cannot clear this hold.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
