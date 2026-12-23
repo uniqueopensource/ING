@@ -1,0 +1,104 @@
+name: ING JetBrains Linux native GUI evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  graphical-editor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '2026.2.7'
+            build: '262.13339.17'
+            sha256: '980697d9c28c99e028cb520cb9a6cc828ef7eaaaabb1d79341e593d669159bff'
+          - version: '2026.3.2'
+            build: '263.9005.84'
+            sha256: 'c19461659dc07ec581cb4e43b8ad1849a4242bd90b574395187748cc1e879070'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          repository: uniqueopensource/ING
+          run-id: '51354112271'
+          artifact-ids: '17672421860'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ing-licensed-artifact
+      - name: Verify exact candidate and official IDE package
+        shell: bash
+        env:
+          IDEA_VERSION: ${{ matrix.version }}
+          IDEA_BUILD: ${{ matrix.build }}
+          IDEA_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ing-native/evidence" "$RUNNER_TEMP/ing-native/ide"
+          python packaging/jetbrains/native/prepare.py
+          case "$IDEA_VERSION:$IDEA_BUILD:$IDEA_SHA256" in
+            '2026.2.7:262.13339.17:980697d9c28c99e028cb520cb9a6cc828ef7eaaaabb1d79341e593d669159bff'|'2026.3.2:263.9005.84:c19461659dc07ec581cb4e43b8ad1849a4242bd90b574395187748cc1e879070') ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --silent --show-error --location --proto '=https' --max-time 900 \
+            "https://download.jetbrains.com/idea/idea-$IDEA_VERSION.tar.gz" \
+            -o "$RUNNER_TEMP/ing-native/idea.tar.gz"
+          printf '%s  %s\n' "$IDEA_SHA256" "$RUNNER_TEMP/ing-native/idea.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/ing-native/idea.tar.gz" -C "$RUNNER_TEMP/ing-native/ide" --strip-components=1 --no-same-owner --no-same-permissions
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "ing-native"
+          info = json.loads((root / "ide" / "product-info.json").read_text())
+          assert info["buildNumber"] == os.environ["IDEA_BUILD"], info["buildNumber"]
+          (root / "evidence" / "target.txt").write_text(info["buildNumber"] + "\n")
+          PY
+      - name: Set up official Ubuntu OCR/display tools on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v xvfb-run
+          if ! command -v tesseract; then
+            sources=/etc/apt/sources.list.d/ubuntu.sources
+            test -f "$sources"
+            python - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          text = Path("/etc/apt/sources.list.d/ubuntu.sources").read_text()
+          urls = [url for line in text.splitlines() if line.startswith("URIs:") for url in line.split()[1:]]
+          assert urls
+          for url in urls:
+              parsed = urlsplit(url)
+              assert parsed.scheme in ("http", "https")
+              assert parsed.hostname == "security.ubuntu.com" or parsed.hostname == "archive.ubuntu.com" or parsed.hostname.endswith(".archive.ubuntu.com")
+          assert "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" in text
+          PY
+            sudo apt-get -o "Dir::Etc::SourceList=$sources" -o Dir::Etc::SourceParts=- update -qq
+            sudo apt-get -o "Dir::Etc::SourceList=$sources" -o Dir::Etc::SourceParts=- install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --version
+      - name: Exercise genuine isolated graphical IDE (no remote control ports)
+        shell: bash
+        run: |
+          set -euo pipefail
+          javac -d "$RUNNER_TEMP/ing-native" packaging/jetbrains/native/ScreenProbe.java
+          # If a non-privileged network namespace cannot be created, stop.
+          # Never fall back to an IDE session with access to network or user data.
+          export HOST_NET_NS="$(readlink /proc/self/ns/net)"
+          unshare --user --map-current-user --net -- true
+          unshare --user --map-current-user --net -- \
+            xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" bash packaging/jetbrains/native/exercise.sh
+      - name: Retain visible evidence (review screenshots even when checks pass)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-jetbrains-native-linux-${{ matrix.version }}
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/ing-native/evidence/
