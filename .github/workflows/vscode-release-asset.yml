@@ -1,0 +1,105 @@
+name: Publish qualified direct-download VSIX (ING 0.1.2)
+
+# Manual exact artifact only. No VS Code Marketplace or Open VSX publishing.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: uniqueopensource/ING
+    steps:
+      - name: Verify successful prior desktop host run and download exact artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51349224966 > run.json
+          jq -e '.id == 51349224966 and .status == "completed" and .conclusion == "success" and .head_sha == "f8b7f19198c9a2089dca5bbf7984d5f64af4e923" and .path == ".github/workflows/vscode-qualification.yml"' run.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/runs/51349224966/jobs > jobs.json
+          jq -e '.total_count == 1 and .jobs[0].name == "extension-host" and .jobs[0].conclusion == "success"' jobs.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17668238686 > artifact.json
+          jq -e '.id == 17668238686 and .name == "ING-0.1.2-vscode-host-qualified-candidate" and .expired == false and .workflow_run.id == 51349224966 and .workflow_run.head_sha == "f8b7f19198c9a2089dca5bbf7984d5f64af4e923" and .digest == "sha256:b49239c6f3a44e70009590ec765e6ab99e8c1d8d0e132bbcbabdbcb465d4ed1f"' artifact.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17668238686/zip > qualified.zip
+          printf '%s  %s\n' 'b49239c6f3a44e70009590ec765e6ab99e8c1d8d0e132bbcbabdbcb465d4ed1f' qualified.zip | sha256sum -c -
+      - name: Verify exact qualified VSIX, metadata, contents and application license
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from hashlib import sha256
+          from io import BytesIO
+          import json, xml.etree.ElementTree as ET
+          expected='12622d700c3d24635d500f417759c9310918d4b8d46eb73665821890189193d0'
+          original='ING-0.1.2-candidate.vsix'
+          target='ING-0.1.2-vscode.vsix'
+          with ZipFile('qualified.zip') as a:
+              assert set(a.namelist())=={original,'QUALIFICATION.txt','SHA256SUMS'}
+              raw=a.read(original)
+              assert len(raw)==31279 and sha256(raw).hexdigest()==expected
+              assert a.read('SHA256SUMS').decode().strip()==f'{expected}  {original}'
+              qual=a.read('QUALIFICATION.txt').decode()
+              assert qual.startswith('PASS: official pinned VS Code 1.151.1 desktop host on Ubuntu x64')
+          with ZipFile(BytesIO(raw)) as v:
+              assert v.testzip() is None
+              assert set(v.namelist())=={
+                  'extension.vsixmanifest','[Content_Types].xml','extension/LICENSE.txt',
+                  'extension/readme.md','extension/SCHEMA-PROVENANCE.md','extension/icon.png',
+                  'extension/package.json','extension/schemas/manifest.schema.json',
+                  'extension/schemas/plan.schema.json','extension/schemas/snapshot.schema.json',
+                  'extension/src/extension.js','extension/src/inspect.js'}
+              meta=json.loads(v.read('extension/package.json'))
+              assert (meta['publisher'],meta['name'],meta['version'])==('uniqueoss','ing','0.1.2')
+              assert not meta.get('dependencies')
+              assert {c['command'] for c in meta['contributes']['commands']}=={'uniqueoss.ing.inspectEvidence','uniqueoss.ing.inspectActive'}
+              assert sha256(v.read('extension/LICENSE.txt')).hexdigest()=='cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
+              ET.fromstring(v.read('extension.vsixmanifest'))
+          out=Path('release-assets')
+          (out/target).write_bytes(raw)
+          (out/'ING-VSCode-SHA256SUMS.txt').write_text(f'{expected}  {target}\n')
+          (out/'ING-VSCode-QUALIFICATION.txt').write_text(
+              'ING 0.1.2 read-only editor integration: unsigned direct-download VSIX testing asset.\n'
+              'Exact unchanged package from successful qualification run 51349224966.\n'
+              'Qualified only in pinned official VS Code 1.151.1 on Ubuntu x64.\n'
+              'Unit tests, active saved-file command, local schema and syntax diagnostics, Unicode paths and read-only boundaries passed.\n'
+              'Explicit file picker tested using API mock. Windows and macOS editor hosts, manual native dialog UX, and Open VSX editor host compatibility are not qualified.\n'
+              'This asset is not a Visual Studio Marketplace or Open VSX listing; publisher permissions and signing were not verified.\n'
+              'Install locally only if you choose to trust this artifact; verify SHA-256 first.\n'
+              'Qualification: https://github.com/uniqueopensource/ING/actions/runs/51349224966\n',
+              encoding='utf-8')
+          PY
+          (cd release-assets && sha256sum -c ING-VSCode-SHA256SUMS.txt)
+      - name: Add only missing assets to the existing tagged release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/releases/tags/v0.1.2 > release.json
+          jq -e '.id == 494571705 and .tag_name == "v0.1.2" and .draft == false and .prerelease == true' release.json >/dev/null
+          for path in release-assets/*; do
+            name="$(basename "$path")"
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+              echo "Existing asset $name; refusing to overwrite or alter this release." >&2
+              exit 1
+            fi
+          done
+          gh release upload v0.1.2 \
+            release-assets/ING-0.1.2-vscode.vsix \
+            release-assets/ING-VSCode-SHA256SUMS.txt \
+            release-assets/ING-VSCode-QUALIFICATION.txt \
+            --repo uniqueopensource/ING
