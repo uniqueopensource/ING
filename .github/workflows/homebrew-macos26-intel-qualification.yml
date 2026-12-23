@@ -1,0 +1,187 @@
+name: Homebrew Intel macOS 26 supplemental qualification (ING 0.1.2)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    name: Homebrew / macos26-intel
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_SUDO: "1"
+      TAP_COMMIT: d6281ed673cf0ca2f38f88be49555b4ab11b1140
+      FORMULA_SHA256: b6b0d8b51ba0e627421bdbc4b7693822610855958a3383037863e66345aa161f
+      RELEASE_SHA256: d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c
+      EXPECTED_ARCH: x86_64
+    steps:
+      - name: Read-only dependency link preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          command -v brew
+          test "$(brew --prefix)" = /usr/local
+          brew --version
+          sw_vers
+          mkdir -p "$RUNNER_TEMP/ing-homebrew-preflight"
+          python3 - "$RUNNER_TEMP/ing-homebrew-preflight/preflight.json" <<'PY'
+          import json, pathlib, sys
+
+          prefix = pathlib.Path("/usr/local")
+          specs = {
+              "idle3.13": "python@3.13",
+              "pip3.13": "python@3.13",
+              "pydoc3.13": "python@3.13",
+              "python3.13": "python@3.13",
+              "python3.13-config": "python@3.13",
+              "openssl": "openssl@3",
+          }
+
+          def compatible(path, formula):
+              # An already-linked executable is acceptable only if it resolves
+              # into the same Homebrew dependency's own Cellar. Never remove,
+              # overwrite, relink or change permissions on a conflict.
+              expected = prefix / "Cellar" / formula
+              return path != expected and expected in path.parents
+
+          checks = []
+          for name, formula in specs.items():
+              path = prefix / "bin" / name
+              if not path.exists() and not path.is_symlink():
+                  status = "absent"
+                  target = None
+              elif path.is_symlink():
+                  resolved = path.resolve(strict=False)
+                  target = str(resolved)
+                  status = "same_formula" if compatible(resolved, formula) else "conflict"
+              else:
+                  target = str(path)
+                  status = "conflict"
+              checks.append({"path": str(path), "expected_formula": formula,
+                             "status": status, "resolved_path": target})
+          conflicts = [item for item in checks if item["status"] == "conflict"]
+          report = {
+              "scope": "read-only preflight of known /usr/local dependency links",
+              "checks": checks, "conflicts": conflicts,
+              "preflight_pass": not conflicts,
+              "qualification": False,
+              "note": "No changes to pre-existing runner links; only a subsequent complete install and CLI test can qualify ING.",
+          }
+          report_path = pathlib.Path(sys.argv[1])
+          report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          if conflicts:
+              for item in conflicts:
+                  print("Runner dependency link conflict:", item["path"], "->", item["resolved_path"])
+              sys.exit("Preflight blocked without changing existing software.")
+          print("Known dependency links do not conflict; proceed with ordinary Homebrew installation.")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ing-homebrew-macos26-intel-preflight
+          path: ${{ runner.temp }}/ing-homebrew-preflight/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Qualify the pinned public Homebrew tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -s)" == Linux ]]; then
+            # GitHub's published Ubuntu 24.04 images include Homebrew but
+            # omit it from PATH. Use the installed tool only.
+            test -x /home/linuxbrew/.linuxbrew/bin/brew
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          else
+            command -v brew
+          fi
+          command -v brew
+          brew --version
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+
+          # The public tap is not loaded as a trusted tap. Pin its Git commit
+          # and inspect the exact reviewed formula before installing the FQN.
+          # Homebrew's ordinary fully qualified install authorizes just that
+          # formula. Do not grant whole-tap trust or change sandbox policy.
+          brew tap uniqueopensource/ing
+          tap="$(brew --repository uniqueopensource/ing)"
+          git -C "$tap" fetch --no-tags origin "$TAP_COMMIT"
+          git -C "$tap" checkout --detach "$TAP_COMMIT"
+          test "$(git -C "$tap" rev-parse HEAD)" = "$TAP_COMMIT"
+          test "$(shasum -a 256 "$tap/Formula/ing.rb" | awk '{print $1}')" = "$FORMULA_SHA256"
+          grep -Fq "sha256 \"$RELEASE_SHA256\"" "$tap/Formula/ing.rb"
+          grep -Fq 'url "https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip"' "$tap/Formula/ing.rb"
+          brew install uniqueopensource/ing/ing
+          brew test uniqueopensource/ing/ing
+
+          prefix="$(brew --prefix uniqueopensource/ing/ing)"
+          python="$(brew --prefix python@3.13)/bin/python3.13"
+          program="$(command -v ing)"
+          test -n "$program"
+          "$python" - "$program" "$prefix/bin/ing" <<'PY'
+          import os, sys
+          assert os.path.realpath(sys.argv[1]) == os.path.realpath(sys.argv[2]), (sys.argv[1], sys.argv[2])
+          PY
+          test "$(ing --version)" = "ING 0.1.2"
+          brew list --versions uniqueopensource/ing/ing
+
+          # Test the actual installed CLI against the installed fictional report
+          # fixture. Evidence is kept outside the fixture and no tasks execute.
+          work="$(mktemp -d "${RUNNER_TEMP}/ing-brew.XXXXXX")"
+          mkdir -p "$work/My files – 数据" "$RUNNER_TEMP/ing-homebrew-evidence"
+          root="$work/My files – 数据/report"
+          cp -R "$prefix/share/ing/examples/report" "$root"
+          output="$RUNNER_TEMP/ing-homebrew-evidence"
+          "$python" - "$root" "$output/fixture-before.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          files = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in sorted(root.rglob("*")) if p.is_file()}
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(files, sort_keys=True), encoding="utf-8")
+          PY
+
+          ing doctor --root "$root"
+          ing init --project brew-test --out "$work/test.ing"
+          ing validate "$work/test.ing"
+          ing validate "$root/original.ing"
+          ing validate "$root/changed.ing"
+          ing snapshot "$root/original.ing" --root "$root" --out "$output/baseline.json"
+          ing verify "$output/baseline.json"
+          set +e
+          ing plan "$output/baseline.json" "$root/changed.ing" --root "$root" --format json --out "$output/plan.json"
+          result=$?
+          set -e
+          test "$result" -eq 3
+          ing check-plan "$output/baseline.json" "$root/changed.ing" "$output/plan.json" --root "$root"
+
+          "$python" - "$root" "$output" "$TAP_COMMIT" "$FORMULA_SHA256" "$RELEASE_SHA256" "$program" <<'PY'
+          import hashlib, json, pathlib, platform, sys
+          root, output = map(pathlib.Path, sys.argv[1:3])
+          expected = json.loads((output / "fixture-before.json").read_text(encoding="utf-8"))
+          actual = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(root.rglob("*")) if p.is_file()}
+          assert actual == expected, "Installed CLI changed the input fixture"
+          plan = json.loads((output / "plan.json").read_text(encoding="utf-8"))
+          assert plan["counts"] == {"reuse": 2, "redo": 2, "review": 0}, plan["counts"]
+          evidence = {
+              "ing": "0.1.2", "tap_commit": sys.argv[3], "formula_sha256": sys.argv[4],
+              "release_sha256": sys.argv[5], "entry_point": sys.argv[6],
+              "platform": platform.platform(), "python": platform.python_version(),
+              "checks": {"brew_install": True, "brew_test": True, "version": True,
+                         "unicode_fixture": True, "snapshot_verified": True,
+                         "expected_plan": True, "saved_plan_verified": True,
+                         "input_unchanged": True},
+              "scope": "CLI only; not GUI, bottles, independent security or distro archive qualification",
+          }
+          (output / "qualification.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-homebrew-macos26-intel-qualification
+          path: ${{ runner.temp }}/ing-homebrew-evidence/
+          retention-days: 7
+          if-no-files-found: error
