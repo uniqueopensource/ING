@@ -1,0 +1,122 @@
+name: Publish exact qualified Fedora RPM asset (ING 0.1.2)
+
+# Manual exact previous-run artifact release. No rebuild, COPR, OBS, RHEL or openSUSE publication.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      qualification_sha256: ${{ steps.verify.outputs.qualification_sha256 }}
+    steps:
+      - name: Confirm exact prior qualification run and artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51347694928 > run.json
+          jq -e '.id == 51347694928 and .status == "completed" and .conclusion == "success" and .head_branch == "main" and .head_sha == "5dce18dc1b891274246a146541e3e802f47477a9" and .path == ".github/workflows/rpm-package-qualification.yml"' run.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/runs/51347694928/jobs > jobs.json
+          jq -e '.total_count == 2 and ([.jobs[] | select(.conclusion == "success") | .name] | sort == ["build-rpm","qualify-rpm (fedora43)"])' jobs.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17667943551 > candidate.json
+          jq -e '.id == 17667943551 and .name == "ing-0.1.2-rpm-candidate" and .expired == false and .workflow_run.id == 51347694928 and .workflow_run.head_sha == "5dce18dc1b891274246a146541e3e802f47477a9" and .digest == "sha256:581c80306e4f57b04c57018cc70619b8072bfe95e3a4a6ca0ef9043d7225a5c5"' candidate.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17668788526 > evidence.json
+          jq -e '.id == 17668788526 and .name == "ing-0.1.2-rpm-fedora43-qualification" and .expired == false and .workflow_run.id == 51347694928 and .workflow_run.head_sha == "5dce18dc1b891274246a146541e3e802f47477a9" and .digest == "sha256:bdd0e0027bed5f6821d9aedcac941bbc404bc201a3ee35f2492c86f1c2bb97bf"' evidence.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17667943551/zip > candidate.zip
+          gh api repos/uniqueopensource/ING/actions/artifacts/17668788526/zip > evidence.zip
+          printf '%s  %s\n' 581c80306e4f57b04c57018cc70619b8072bfe95e3a4a6ca0ef9043d7225a5c5 candidate.zip bdd0e0027bed5f6821d9aedcac941bbc404bc201a3ee35f2492c86f1c2bb97bf evidence.zip | sha256sum -c -
+      - name: Verify exact package payload, license and qualification
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release-assets
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from hashlib import sha256
+          name = 'uniqueoss-ing-0.1.2-1.fc43.noarch.rpm'
+          expected = 'af94654c3f59a18749d4d236aed750f1d1789dc241df5c5a35e5d8ea401e828a'
+          with ZipFile('candidate.zip') as z:
+              assert sorted(z.namelist()) == sorted([name, 'ING-RPM-SHA256SUMS.txt'])
+              package = z.read(name)
+              assert sha256(package).hexdigest() == expected
+              assert z.read('ING-RPM-SHA256SUMS.txt').decode().strip() == f'{expected}  {name}'
+          with ZipFile('evidence.zip') as z:
+              assert z.namelist() == ['qualification.log']
+              log = z.read('qualification.log').decode()
+              assert 'PASS: installed RPM CLI as non-root with no network; official zipapp matches, Unicode/spaced path, reuse, no overwrite, stale evidence.' in log.splitlines()
+              assert 'PASS: package removal; no desktop or repository certification claimed.' in log.splitlines()
+          out = Path('release-assets')
+          (out / name).write_bytes(package)
+          (out / 'ING-Fedora43-SHA256SUMS.txt').write_text(f'{expected}  {name}\n', encoding='utf-8')
+          (out / 'ING-Fedora43-QUALIFICATION.txt').write_text(
+              'ING 0.1.2-1.fc43: unsigned direct-download RPM for Fedora 43.\n'
+              'Exact artifact from run 51347694928 (both jobs succeeded).\n'
+              'Fedora 43 x86_64 container: clean DNF installation, non-root offline CLI tests, and removal passed.\n'
+              'License: Apache-2.0, included original LICENSE. Python 3.10+; optional Tk GUI not qualified.\n'
+              'No COPR, OBS, RHEL or openSUSE distribution/support claim. openSUSE rejected the unsigned RPM in a separate earlier test.\n'
+              'Qualification: https://github.com/uniqueopensource/ING/actions/runs/51347694928\n',
+              encoding='utf-8')
+          PY
+          image='registry.fedoraproject.org/fedora@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51'
+          docker pull "$image"
+          # Verify actual installed license bytes in the same pinned disposable Fedora environment.
+          docker run --rm --mount "type=bind,source=$PWD/release-assets,target=/input,readonly" "$image" sh -ec '
+            pkg=/input/uniqueoss-ing-0.1.2-1.fc43.noarch.rpm
+            test "$(rpm -qp --qf "%{NAME}:%{VERSION}-%{RELEASE}.%{ARCH}:%{LICENSE}" "$pkg")" = "uniqueoss-ing:0.1.2-1.fc43.noarch:Apache-2.0"
+            rpm -qlp "$pkg" | grep -Fx /usr/share/licenses/uniqueoss-ing/LICENSE
+            dnf -y --setopt=install_weak_deps=False install "$pkg"
+            printf "%s  %s\n" cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 /usr/share/licenses/uniqueoss-ing/LICENSE | sha256sum -c -
+            printf "%s  %s\n" 9938fe61a439d201f8f645e73476c47d5045a1802633ca46ddc9997080211659 /usr/share/uniqueoss-ing/ing.pyz | sha256sum -c -
+          '
+          cd release-assets
+          sha256sum -c ING-Fedora43-SHA256SUMS.txt
+          printf 'qualification_sha256=%s\n' "$(sha256sum ING-Fedora43-QUALIFICATION.txt | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-fedora43-direct-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      EXPECTED_QUALIFICATION_SHA256: ${{ needs.verify.outputs.qualification_sha256 }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-fedora43-direct-release-assets
+          path: release-assets
+      - name: Upload only verified new assets to existing public v0.1.2 release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          printf '%s  %s\n' af94654c3f59a18749d4d236aed750f1d1789dc241df5c5a35e5d8ea401e828a uniqueoss-ing-0.1.2-1.fc43.noarch.rpm "$EXPECTED_QUALIFICATION_SHA256" ING-Fedora43-QUALIFICATION.txt | sha256sum -c -
+          test "$(cat ING-Fedora43-SHA256SUMS.txt)" = 'af94654c3f59a18749d4d236aed750f1d1789dc241df5c5a35e5d8ea401e828a  uniqueoss-ing-0.1.2-1.fc43.noarch.rpm'
+          gh api repos/uniqueopensource/ING/releases/tags/v0.1.2 > ../release.json
+          jq -e '.id == 494571705 and .tag_name == "v0.1.2" and .draft == false and .prerelease == true' ../release.json >/dev/null
+          for name in uniqueoss-ing-0.1.2-1.fc43.noarch.rpm ING-Fedora43-SHA256SUMS.txt ING-Fedora43-QUALIFICATION.txt; do
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' ../release.json >/dev/null; then
+              echo "Existing asset $name; refusing replacement." >&2
+              exit 1
+            fi
+          done
+          gh release upload v0.1.2 uniqueoss-ing-0.1.2-1.fc43.noarch.rpm ING-Fedora43-SHA256SUMS.txt ING-Fedora43-QUALIFICATION.txt --repo uniqueopensource/ING
