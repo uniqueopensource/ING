@@ -1,0 +1,100 @@
+name: Conda noarch qualification (ing 0.1.2)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CONDA_FORGE: https://conda.anaconda.org/conda-forge
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2
+        with:
+          micromamba-version: '2.9.0-0'
+          environment-name: ing-builder
+          create-args: rattler-build=0.76.0
+          cache-downloads: false
+          cache-environment: false
+          init-shell: none
+          condarc: |
+            channels:
+              - https://conda.anaconda.org/conda-forge
+            channel_priority: strict
+      - name: Build pinned noarch recipe and run recipe tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          micromamba --version
+          micromamba run -n ing-builder rattler-build --version
+          micromamba run -n ing-builder rattler-build build \
+            --recipe packaging/extra/conda-forge/recipe/recipe.yaml \
+            --variant-config packaging/extra/conda-forge/variants.yaml \
+            --channel "$CONDA_FORGE" \
+            --output-dir local-channel
+          mkdir -p conda-output
+          shopt -s nullglob
+          packages=(local-channel/noarch/uniqueoss-ing-0.1.2-*.conda)
+          test "${#packages[@]}" -eq 1
+          cp "${packages[0]}" conda-output/
+          (
+            cd conda-output
+            sha256sum uniqueoss-ing-0.1.2-*.conda > SHA256SUMS
+          )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ing-noarch-0.1.2
+          path: conda-output/
+          if-no-files-found: error
+          retention-days: 7
+
+  installed:
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025, macos-15]
+        python: ['3.10', '3.13']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ing-noarch-0.1.2
+          path: conda-output
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2
+        with:
+          micromamba-version: '2.9.0-0'
+          cache-downloads: false
+          cache-environment: false
+          init-shell: none
+          condarc: |
+            channels:
+              - https://conda.anaconda.org/conda-forge
+            channel_priority: strict
+      - name: Install exact artifact in a fresh Conda environment and smoke-test CLI
+        shell: bash
+        env:
+          TEST_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          python packaging/extra/conda-forge/qualify.py \
+            --python "$TEST_PYTHON" conda-output > conda-output/installed.json
+          cat conda-output/installed.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ing-noarch-test-${{ matrix.runner }}-py${{ matrix.python }}
+          path: conda-output/installed.json
+          if-no-files-found: error
+          retention-days: 7
