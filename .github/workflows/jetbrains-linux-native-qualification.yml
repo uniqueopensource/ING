@@ -65,24 +65,41 @@ jobs:
         run: |
           set -euo pipefail
           command -v xvfb-run
-          if ! command -v tesseract; then
-            sources=/etc/apt/sources.list.d/ubuntu.sources
-            test -f "$sources"
-            python - <<'PY'
-          from pathlib import Path
-          from urllib.parse import urlsplit
-          text = Path("/etc/apt/sources.list.d/ubuntu.sources").read_text()
-          urls = [url for line in text.splitlines() if line.startswith("URIs:") for url in line.split()[1:]]
-          assert urls
-          for url in urls:
-              parsed = urlsplit(url)
-              assert parsed.scheme in ("http", "https")
-              assert parsed.hostname == "security.ubuntu.com" or parsed.hostname == "archive.ubuntu.com" or parsed.hostname.endswith(".archive.ubuntu.com")
-          assert "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" in text
-          PY
-            sudo apt-get -o "Dir::Etc::SourceList=$sources" -o Dir::Etc::SourceParts=- update -qq
-            sudo apt-get -o "Dir::Etc::SourceList=$sources" -o Dir::Etc::SourceParts=- install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          grep -qx 'VERSION_CODENAME=noble' /etc/os-release
+          if ! test -x /usr/bin/tesseract || ! dpkg-query -W tesseract-ocr tesseract-ocr-eng >/dev/null 2>&1; then
+            # This is a disposable runner. Use a temporary explicit Ubuntu
+            # source and fresh metadata, never modify its configured apt sources.
+            test -f /usr/share/keyrings/ubuntu-archive-keyring.gpg
+            root="$RUNNER_TEMP/ing-native"
+            mkdir -p "$root/apt/lists/partial"
+            sources="$root/apt/ubuntu.sources"
+            cat >"$sources" <<'EOF'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu
+          Suites: noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+            opts=(
+              -o "Dir::Etc::SourceList=$sources"
+              -o Dir::Etc::SourceParts=-
+              -o "Dir::State::Lists=$root/apt/lists"
+              -o Acquire::AllowInsecureRepositories=false
+              -o Acquire::AllowDowngradeToInsecureRepositories=false
+              -o APT::Get::AllowUnauthenticated=false
+            )
+            sudo apt-get "${opts[@]}" update -qq
+            sudo apt-get "${opts[@]}" install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
           fi
+          dpkg-query -W tesseract-ocr tesseract-ocr-eng
+          /usr/bin/tesseract --list-langs | grep -qx eng
+          test "$(command -v tesseract)" = /usr/bin/tesseract
           tesseract --version
       - name: Exercise genuine isolated graphical IDE (no remote control ports)
         shell: bash
