@@ -1,0 +1,138 @@
+name: Publish qualified ING native archives (0.1.2)
+on:
+  workflow_dispatch:
+    inputs:
+      redistribution_reviewed:
+        description: Confirm bundled third-party redistribution licenses and notices have been reviewed
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: ing-native-archives-0.1.2
+  cancel-in-progress: false
+
+jobs:
+  verify-archives:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main' && inputs.redistribution_reviewed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Verify fixed qualification jobs and download immutable artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess, zipfile
+
+          repo = "uniqueopensource/ING"
+          wheel = "f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0"
+          # Exact artifact IDs, outer ZIP hashes and successful job IDs verified
+          # from the original qualification runs. Never accept another run.
+          targets = [
+              ("linux-x64", 51339012341, 158605199126, 17663704807, "3c86ca30781a85efc7c4ff2f5a1941ae141e4f58d6d85e092099cc56b3bf16fe"),
+              ("linux-arm64", 51339012341, 158605199190, 17665830971, "9974b57f08b075361dad931528870dcfd774673754783cb43ce83c9513319e5a"),
+              ("macos-x64", 51339012341, 158605199649, 17664653042, "4ef313bf0884d78b617434584bb786f4e28b6e128a9047b01048d161e89c3437"),
+              ("macos-arm64", 51339012341, 158605199255, 17664849602, "1f63725746aeb5e019e07fc3824cc4b0ae73a49199421c2a88ec508f9e70373b"),
+              ("windows-x64", 51340038154, 158608682485, 17665900975, "0f30d46a02048a9952582545c95bfa50d25fbc221807bc0d10d7b35aaa7dc7d5"),
+          ]
+          def api(path):
+              return subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"])
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+          out = pathlib.Path("release-native")
+          out.mkdir()
+          evidence = []
+          checksums = []
+          for target, run, jobid, artifactid, ziphash in targets:
+              job = json.loads(api(f"actions/jobs/{jobid}"))
+              assert job["id"] == jobid and job["run_id"] == run
+              assert job["name"] == target and job["status"] == "completed" and job["conclusion"] == "success", job["name"]
+              art = json.loads(api(f"actions/artifacts/{artifactid}"))
+              assert art["id"] == artifactid and art["workflow_run"]["id"] == run
+              assert art["name"] == f"ING-0.1.2-{target}-qualification" and not art["expired"]
+              assert art["digest"] == "sha256:" + ziphash
+              outer = api(f"actions/artifacts/{artifactid}/zip")
+              assert sha(outer) == ziphash, f"{target} outer artifact digest mismatch"
+              archive = f"ING-0.1.2-{target}" + (".zip" if target.startswith("windows") else ".tar.gz")
+              import io
+              with zipfile.ZipFile(io.BytesIO(outer)) as z:
+                  members = z.infolist()
+                  assert len(members) == 4
+                  assert {x.filename for x in members} == {archive, "SHA256SUMS", "qualification.json", "build-dependencies.txt"}
+                  assert all(not x.is_dir() and x.file_size <= 100 * 1024 * 1024 for x in members)
+                  data = z.read(archive)
+                  digest = sha(data)
+                  assert z.read("SHA256SUMS").decode("utf-8").split() == [digest, archive]
+                  q = json.loads(z.read("qualification.json"))
+                  assert q["result"] == "PASS" and q["target"] == target
+                  assert q["archive_sha256"] == digest and q["application_wheel_sha256"] == wheel
+                  (out / archive).write_bytes(data)
+                  dependencies = z.read("build-dependencies.txt").decode("utf-8").splitlines()
+              checksums.append(f"{digest}  {archive}")
+              evidence.append({"run_id": run, "job_id": jobid, "artifact_id": artifactid,
+                               "artifact_zip_sha256": ziphash, "qualification": q, "build_dependencies": dependencies})
+              print(f"Verified {target}: {digest}")
+          (out / "ING-Native-SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", encoding="utf-8")
+          (out / "ING-Native-Qualification.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+          PY
+          cd release-native
+          sha256sum -c ING-Native-SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-native-archives
+          path: release-native/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify-archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-native-archives
+          path: release-native
+      - name: Attach only qualified unsigned archives to existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd release-native
+          sha256sum -c ING-Native-SHA256SUMS.txt
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          archives = {
+              "ING-0.1.2-linux-x64.tar.gz", "ING-0.1.2-linux-arm64.tar.gz",
+              "ING-0.1.2-macos-x64.tar.gz", "ING-0.1.2-macos-arm64.tar.gz",
+              "ING-0.1.2-windows-x64.zip",
+          }
+          names = archives | {"ING-Native-SHA256SUMS.txt", "ING-Native-Qualification.json"}
+          assert {p.name for p in pathlib.Path(".").iterdir() if p.is_file()} == names
+          evidence = json.loads(pathlib.Path("ING-Native-Qualification.json").read_text())
+          expected = {}
+          for item in evidence:
+              q = item["qualification"]
+              assert q["result"] == "PASS" and q["application_wheel_sha256"] == "f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0"
+              target = q["target"]
+              name = f"ING-0.1.2-{target}" + (".zip" if target == "windows-x64" else ".tar.gz")
+              expected[name] = q["archive_sha256"]
+          assert set(expected) == archives
+          for name, digest in expected.items():
+              assert hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() == digest
+          release = json.loads(subprocess.check_output(["gh", "release", "view", "v0.1.2", "--repo",
+              "uniqueopensource/ING", "--json", "tagName,isDraft,isPrerelease,assets"]))
+          assert release["tagName"] == "v0.1.2" and release["isPrerelease"] and not release["isDraft"]
+          collision = names & {asset["name"] for asset in release["assets"]}
+          assert not collision, f"Existing release assets, refusing replacement: {collision}"
+          # No --clobber. Never replace existing artifacts or change the version/tag.
+          subprocess.run(["gh", "release", "upload", "v0.1.2", "--repo", "uniqueopensource/ING", *sorted(names)], check=True)
+          PY

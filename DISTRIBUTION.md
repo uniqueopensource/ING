@@ -15,7 +15,7 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 |---|---|---|
 | 1 | Docker Hub | Not published; single-repository OIDC or organization-scoped publishing permission required. Do not reuse another product's token. |
 | 2 | GitHub Container Registry | Public verified image, Linux amd64 CLI only; no GUI or ARM image claim. |
-| 3 | Homebrew tap | ARM64 qualification passed; Intel macOS native qualification pending; tap not live. |
+| 3 | Homebrew tap | [Public tap](https://github.com/uniqueopensource/homebrew-ing); `brew install uniqueopensource/ing/ing` qualified on Apple Silicon. Intel macOS qualification in progress; Linux unqualified. |
 | 4 | Scoop bucket | Recipe prepared; runner qualification blocked; bucket not live. |
 | 5 | Conda-forge | Source candidate tested; native Conda installation and maintainer review pending. |
 | 6 | Zenodo | Published archive, DOI [10.5281/zenodo.25567222](https://doi.org/10.5281/zenodo.25567222). |
@@ -32,7 +32,7 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 17 | AppImage | No released AppImage; self-contained Python/Tk bundling, FUSE/clean-host test needed. |
 | 18 | Arch Linux AUR | Source candidate tested; native PKGBUILD/makepkg install and publisher review pending. |
 | 19 | Nixpkgs | No package; reproducible derivation, native checks and maintainer review needed. |
-| 20 | Debian/Ubuntu .deb | Candidate build/extraction passed. [Qualification run](https://github.com/uniqueopensource/ING/actions/runs/51340180466) installed via apt but failed installed smoke invocation on three hosts; no release attachment yet. Official Debian archive review is separate. |
+| 20 | Debian/Ubuntu .deb | Candidate build/extraction passed. [Qualification run](https://github.com/uniqueopensource/ING/actions/runs/51340180466) installed via apt but failed installed smoke invocation on three hosts; the invocation has been corrected, and a new qualification result is pending. No release attachment yet. Official Debian archive review is separate. |
 | 21 | Fedora/RHEL RPM / COPR | RPM spec candidate; isolated rpm build, DNF install/remove, maintainer or COPR publishing pending. |
 | 22 | openSUSE Build Service | No package; distribution-specific build, native install tests and project authorization needed. |
 | 23 | GNU Guix | No package; reproducible recipe, dependency verification, native tests and maintainer review needed. |
@@ -48,4 +48,4 @@ Status as checked on 23 December 2026. ING is a local, offline planner. This led
 | 33 | Docker MCP Catalog | No catalog listing; real MCP server, packaging, tests and catalog review required. |
 | 34 | Cursor / other MCP clients | No integration claim; real tested MCP server/client compatibility and user-selected setup required. |
 
-Original qualification evidence remains in [QUALIFICATION.md](QUALIFICATION.md). Native candidate checks passed on four OS/architecture configurations, and the Windows x64 rerun passed; native installer, manual file picker and registry-specific qualification do not follow automatically from these tests. This ledger records evidence, not a promise of availability. No new ING application version was created for these distribution checks.
+Original qualification evidence remains in [QUALIFICATION.md](QUALIFICATION.md). Self-contained native CLI candidate archives passed on Linux x64/ARM64 and macOS x64/ARM64 in [the original run](https://github.com/uniqueopensource/ING/actions/runs/51339012341), and the [Windows x64 rerun](https://github.com/uniqueopensource/ING/actions/runs/51340038154) passed. These archives are unsigned, not MSI/MSIX or DMG installers, and require bundled dependency redistribution and notice review before publication. Native installer, manual file picker and registry-specific qualification do not follow automatically from these tests. This ledger records evidence, not a promise of availability. No new ING application version was created for these distribution checks.

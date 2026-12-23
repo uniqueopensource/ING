@@ -213,4 +213,4 @@ backend; it is not a substitute for display and native file-dialog testing.
 
 ## Additional packaging
 
-The [Linux amd64 CLI container](container/README.md) passed actual image qualification and is publicly available from GHCR as `ghcr.io/uniqueopensource/ing:0.1.2`. The [package-manager recipes](packaging/) are undergoing native installation qualification. See [distribution status](DISTRIBUTION.md) for confirmed downloads, archived software and pending packaging.
+The [Linux amd64 CLI container](container/README.md) passed actual image qualification and is publicly available from GHCR as `ghcr.io/uniqueopensource/ing:0.1.2`. The [Homebrew tap](https://github.com/uniqueopensource/homebrew-ing) is public: `brew install uniqueopensource/ing/ing` is qualified on Apple Silicon. Intel Mac testing is in progress; Homebrew on Linux is not yet qualified. The [other package-manager recipes](packaging/) are undergoing native installation qualification. See [distribution status](DISTRIBUTION.md) for confirmed downloads, archived software and pending packaging.
