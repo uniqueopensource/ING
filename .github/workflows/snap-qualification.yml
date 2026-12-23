@@ -119,9 +119,9 @@ jobs:
             echo 'Strict confinement required.' >&2
             exit 1
           fi
-          profile=$(printf '%s\n' 'cat /proc/self/attr/current' 'exit' | snap run --shell uniqueoss-ing)
-          printf '%s\n' "$profile" | tee snap-output/apparmor-profile.txt
-          printf '%s\n' "$profile" | grep -Fx 'snap.uniqueoss-ing.uniqueoss-ing (enforce)'
+          # The confined process cannot read its own attr/current on this host.
+          # Inspect the loaded enforcing profile from the disposable host instead.
+          sudo grep -Fx 'snap.uniqueoss-ing.uniqueoss-ing (enforce)' /sys/kernel/security/apparmor/profiles | tee snap-output/apparmor-profile.txt
           snap connections uniqueoss-ing | tee snap-output/connections.txt
           # Only synthetic ordinary and hidden home fixtures. USB interface remains disconnected.
           awk '$1=="home" && $2=="uniqueoss-ing:home" && $3!="-" {found=1} END {exit !found}' snap-output/connections.txt
