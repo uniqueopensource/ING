@@ -1,0 +1,58 @@
+name: Exact public VSIX native-host qualification (ING 0.1.2)
+
+# Tests only the already-public artifact; no build, changes, signing, publishing or package version bump.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { runner: windows-2025, platform: win32-x64-archive }
+          - { runner: windows-11-arm, platform: win32-arm64-archive }
+          - { runner: macos-15-intel, platform: darwin }
+          - { runner: macos-15, platform: darwin-arm64 }
+    defaults:
+      run:
+        working-directory: integrations/vscode
+    env:
+      ING_VSCODE_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Install display prerequisites only on Linux hosted runners
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgtk-3-0t64 libnss3 libgbm1
+      - name: Install pinned test tooling
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Launch exact installed public VSIX in genuine Linux editor host
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node test-host/exact-run.js
+      - name: Launch exact installed public VSIX in genuine native editor host
+        if: runner.os != 'Linux'
+        run: node test-host/exact-run.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-exact-vsix-test-${{ matrix.platform }}
+          path: |
+            integrations/vscode/artifacts/EXACT-VSIX-QUALIFICATION.json
+            integrations/vscode/artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
