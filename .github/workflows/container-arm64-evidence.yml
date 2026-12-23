@@ -1,0 +1,31 @@
+name: ING ARM64 exact image evidence only
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  collect-evidence:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Collect exact qualified ARM64 image inventory
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p arm64-evidence
+          python3 container/verify-arm64-evidence.py arm64-evidence/ING-ARM64-inventory.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-0.1.2-arm64-image-inventory
+          path: arm64-evidence/
+          if-no-files-found: error
+          retention-days: 7
+# Intentional hold: no publish job, no registry login, no packages:write
+# permission, no tags changed. Corresponding-source/license clearance
+# and attestation contents must be reviewed before any separate release.
