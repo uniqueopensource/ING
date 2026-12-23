@@ -10,9 +10,14 @@ $profileDir = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProf
 if ((Split-Path -Leaf $profileDir) -ne 'ing-ci-scoop') { throw 'Unexpected standard-user profile.' }
 $env:USERPROFILE = $profileDir
 $env:HOME = $profileDir
-$env:LOCALAPPDATA = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-$env:APPDATA = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
+# The alternate-user token/profile was confirmed above. KnownFolder APIs on hosted
+# runners can inherit cached parent-profile paths, so use only this test account's
+# verified loaded profile, never the provisioning administrator's AppData.
+$env:LOCALAPPDATA = Join-Path $profileDir 'AppData/Local'
+$env:APPDATA = Join-Path $profileDir 'AppData/Roaming'
 $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+New-Item -ItemType Directory -Path $env:LOCALAPPDATA,$env:APPDATA -Force | Out-Null
+Write-Output "Confirmed non-admin token, existing RemoteSigned policy and isolated profile: $profileDir" 
 $env:TMP = $env:TEMP
 $env:RUNNER_TEMP = $env:TEMP
 New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null

@@ -110,6 +110,18 @@ jobs:
           $msi = Join-Path $env:GITHUB_WORKSPACE 'msi-candidate/ING-Setup-0.1.2-x64.msi'
           $dir = Join-Path $env:LOCALAPPDATA 'UniqueOSS ING'
           if ((Test-Path $dir) -or (Get-Command ing -ErrorAction SilentlyContinue)) { throw 'Unexpected preexisting ING install.' }
+          function Get-RawUserPath {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+            if (-not $key) { return [pscustomobject]@{Kind='Missing';Value=$null} }
+            try {
+              if ($key.GetValueNames() -notcontains 'Path') { return [pscustomobject]@{Kind='Missing';Value=$null} }
+              return [pscustomobject]@{
+                Kind = [string]$key.GetValueKind('Path')
+                Value = $key.GetValue('Path',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+              }
+            } finally { $key.Close() }
+          }
+          $rawPathBefore = Get-RawUserPath
           $userPathBefore = [string][Environment]::GetEnvironmentVariable('Path','User')
           $machinePathBefore = [string][Environment]::GetEnvironmentVariable('Path','Machine')
           $processPathBefore = $env:Path
@@ -122,13 +134,21 @@ jobs:
           if (($userPath.Split(';') | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dir.TrimEnd('\')) { throw 'Per-user PATH entry missing.' }
           if ([Environment]::GetEnvironmentVariable('Path','Machine') -ne $machinePathBefore) { throw 'Unexpected machine PATH change.' }
           $env:Path = "$userPath;$processPathBefore"
+          $runtime = & (Join-Path $dir 'ing.cmd') doctor | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $runtime.python_supported) { throw 'Installed runtime check failed.' }
+          $runtime.runtime | Set-Content -Encoding ascii (Join-Path $env:GITHUB_WORKSPACE 'msi-candidate/test-runtime.txt')
           & integrations/windows/tests/smoke-ing.ps1 -ExpectedCommandDirectory $dir
           $log = Join-Path $work 'uninstall.log'
           $args = @('/x',('"{0}"' -f $msi),'/qn','/norestart','/l*v',('"{0}"' -f $log))
           $p = Start-Process -FilePath msiexec.exe -ArgumentList $args -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 80; throw "MSI uninstall failed: $($p.ExitCode)" }
           if (Test-Path "$dir/ing.pyz") { throw 'ING application remains after MSI remove.' }
-          if ([string][Environment]::GetEnvironmentVariable('Path','User') -ne $userPathBefore) { throw 'Original user PATH was not restored.' }
+          $rawPathAfter = Get-RawUserPath
+          $userPathAfter = [string][Environment]::GetEnvironmentVariable('Path','User')
+          # Preserve the cleanup gate and add exact synthetic-runner-only diagnostics.
+          Write-Output ('User PATH before (raw): ' + ($rawPathBefore | ConvertTo-Json -Compress))
+          Write-Output ('User PATH after (raw): ' + ($rawPathAfter | ConvertTo-Json -Compress))
+          if ($rawPathAfter.Kind -cne $rawPathBefore.Kind -or [string]$rawPathAfter.Value -cne [string]$rawPathBefore.Value -or $userPathAfter -cne $userPathBefore) { throw 'Original user PATH was not restored; inspect raw path/type diagnostics.' }
           if ([Environment]::GetEnvironmentVariable('Path','Machine') -ne $machinePathBefore) { throw 'Unexpected machine PATH change.' }
           $env:Path = $processPathBefore
       - name: Generate manifest from the exact MSI and validate if WinGet is already available
@@ -147,7 +167,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'WinGet manifest validation failed.' }
             $state = 'WinGet manifest validation passed; actual WinGet installation is not qualified.'
           }
-          @('PASS: unsigned per-user MSI installation, installed CLI smoke and uninstall with original PATH restored on disposable Windows x64 with separately installed Python 3.13.', 'No bundled Python runtime. Direct MSI users need to install Python separately. GUI not qualified.', $state, 'Manifest URL is intended for a future reviewed release asset; not yet a public installer or WinGet catalog listing. LocalManifestFiles settings were not enabled or changed.') | Set-Content -Encoding utf8 "$out/QUALIFICATION.txt"
+          $testedRuntime = (Get-Content "$out/test-runtime.txt" -Raw).Trim()
+          @("PASS: unsigned per-user MSI installation, installed CLI smoke and uninstall with original PATH restored on disposable Windows x64; actual launcher runtime Python $testedRuntime.", 'Python 3.13 was available as a separate setup dependency; the launcher chooses the available Python runtime. No bundled Python runtime; direct MSI users need Python separately. GUI not qualified.', $state, 'Manifest URL is intended for a future reviewed release asset; not yet a public installer or WinGet catalog listing. LocalManifestFiles settings were not enabled or changed.') | Set-Content -Encoding utf8 "$out/QUALIFICATION.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: ING-0.1.2-msi-qualified-candidate

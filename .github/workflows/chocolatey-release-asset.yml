@@ -1,0 +1,106 @@
+name: Publish qualified Chocolatey direct-download package (ING 0.1.2)
+
+# Manual exact retained artifact only. No community Chocolatey publishing.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the exact successful Chocolatey job and retained artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51349696387 > run.json
+          jq -e '.id == 51349696387 and .status == "completed" and .head_sha == "77964edf0fe3ca371a27971f724bfc3d9af373bb" and .path == ".github/workflows/windows-qualification.yml"' run.json >/dev/null
+          # The separate MSI job did not pass; only the named exact Chocolatey job qualifies.
+          gh api repos/uniqueopensource/ING/actions/jobs/158641854820 > job.json
+          jq -e '.id == 158641854820 and .run_id == 51349696387 and .name == "chocolatey" and .status == "completed" and .conclusion == "success"' job.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17669746523 > artifact.json
+          jq -e '.id == 17669746523 and .name == "ING-0.1.2-chocolatey-qualified-candidate" and .expired == false and .workflow_run.id == 51349696387 and .workflow_run.head_sha == "77964edf0fe3ca371a27971f724bfc3d9af373bb" and .digest == "sha256:bd7ce4646ef819eeb1ec0aeb63fb289f99a678ffbb22d734b865338fbe6f3e34"' artifact.json >/dev/null
+          gh api repos/uniqueopensource/ING/actions/artifacts/17669746523/zip > qualified.zip
+          printf '%s  %s\n' 'bd7ce4646ef819eeb1ec0aeb63fb289f99a678ffbb22d734b865338fbe6f3e34' qualified.zip | sha256sum -c -
+      - name: Verify exact package bytes, metadata, license and installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from hashlib import sha256
+          from io import BytesIO
+          import xml.etree.ElementTree as ET
+          filename='uniqueoss-ing.0.1.2.nupkg'
+          expected='3dd6b8a3d3d5b9b6ec7884b4e4387280fb6a6e4ba101c9c9714b847ddd12e52c'
+          with ZipFile('qualified.zip') as a:
+              assert set(a.namelist())=={filename,'QUALIFICATION.txt','SHA256SUMS'}
+              raw=a.read(filename)
+              assert len(raw)==7442 and sha256(raw).hexdigest()==expected
+              assert a.read('SHA256SUMS').decode().strip()==f'{expected}  {filename}'
+              assert a.read('QUALIFICATION.txt').decode().startswith('PASS: local Chocolatey install')
+          with ZipFile(BytesIO(raw)) as pkg:
+              assert pkg.testzip() is None
+              names=set(pkg.namelist())
+              assert {'uniqueoss-ing.nuspec','tools/LICENSE.txt','tools/VERIFICATION.txt','tools/chocolateyInstall.ps1','tools/chocolateyUninstall.ps1'} <= names
+              assert {n for n in names if n.endswith('.ps1')}=={'tools/chocolateyInstall.ps1','tools/chocolateyUninstall.ps1'}
+              assert not any(n.lower().endswith(('.exe','.dll','.pyz')) for n in names)
+              meta=ET.fromstring(pkg.read('uniqueoss-ing.nuspec')).find('{*}metadata')
+              assert meta.findtext('{*}id')=='uniqueoss-ing' and meta.findtext('{*}version')=='0.1.2'
+              assert meta.findtext('{*}licenseUrl')=='https://github.com/uniqueopensource/ING/blob/v0.1.2/LICENSE'
+              deps=meta.findall('{*}dependencies/{*}dependency')
+              assert len(deps)==1 and deps[0].attrib['id']=='python313' and deps[0].attrib['version'].replace(' ','')=='[3.13.0,3.14.0)'
+              lic=pkg.read('tools/LICENSE.txt')
+              assert sha256(lic).hexdigest()=='3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5'
+              assert sha256(lic.replace(b'\r\n',b'\n')).hexdigest()=='cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
+              install=pkg.read('tools/chocolateyInstall.ps1').decode()
+              assert 'https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip' in install
+              assert 'd42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c' in install
+              assert 'Install-ChocolateyZipPackage' in install and "Install-BinFile -Name 'ing'" in install
+              assert "Uninstall-BinFile -Name 'ing'" in pkg.read('tools/chocolateyUninstall.ps1').decode()
+          out=Path('release-assets')
+          (out/filename).write_bytes(raw)
+          (out/'ING-Chocolatey-SHA256SUMS.txt').write_text(f'{expected}  {filename}\n')
+          (out/'ING-Chocolatey-QUALIFICATION.txt').write_text(
+              'ING 0.1.2 unsigned direct-download Chocolatey testing package.\n'
+              'Exact unchanged package from successful Chocolatey job 158641854820 in workflow run 51349696387.\n'
+              'Local package install brought in Python313 3.13.17 through its declared dependency and verified official ING archive checksum.\n'
+              'The existing Windows runner default py launcher selected Python 3.15.3 for the installed-command smoke.\n'
+              'CLI, Unicode/spaced files, snapshot, plan, no replacement, stale evidence and uninstall passed. Python 3.13-only package-host smoke remains separate.\n'
+              'No bundled Python runtime, GUI qualification, MSI qualification, signing or public Chocolatey community-feed listing.\n'
+              'Qualification: https://github.com/uniqueopensource/ING/actions/runs/51349696387\n',
+              encoding='utf-8')
+          PY
+          (cd release-assets && sha256sum -c ING-Chocolatey-SHA256SUMS.txt)
+      - name: Add only missing assets to the existing tagged release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/releases/tags/v0.1.2 > release.json
+          jq -e '.id == 494571705 and .tag_name == "v0.1.2" and .draft == false and .prerelease == true' release.json >/dev/null
+          for path in release-assets/*; do
+            name="$(basename "$path")"
+            if jq -e --arg name "$name" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+              echo "Existing asset $name; refusing to overwrite or alter this release." >&2
+              exit 1
+            fi
+          done
+          gh release upload v0.1.2 \
+            release-assets/uniqueoss-ing.0.1.2.nupkg \
+            release-assets/ING-Chocolatey-SHA256SUMS.txt \
+            release-assets/ING-Chocolatey-QUALIFICATION.txt \
+            --repo uniqueopensource/ING
