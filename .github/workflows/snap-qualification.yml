@@ -1,0 +1,146 @@
+name: Snap package candidate qualification (ING 0.1.2)
+
+# Build/test artifacts only; no publication, Store credentials, or signature bypass.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      snap_sha256: ${{ steps.inspect.outputs.snap_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pack using Canonical's isolated Snapcraft builder
+        id: pack
+        uses: canonical/craft-actions/snapcraft/pack@b7ae3483910f146566387ae54659c67aa3721b20
+        with:
+          path: packaging/snap
+          channel: latest/stable
+          build-info: 'true'
+          test: 'false'
+      - name: Inspect packed payload and retain license-review evidence
+        id: inspect
+        shell: bash
+        env:
+          PACKED_SNAPS: ${{ steps.pack.outputs.snaps }}
+          SNAPCRAFT_REVISION: ${{ steps.pack.outputs.snapcraft-revision }}
+          LXD_REVISION: ${{ steps.pack.outputs.lxd-revision }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools python3-yaml
+          mkdir snap-output
+          python3 - <<'PY'
+          import os, shutil, pathlib, shlex
+          p = [pathlib.Path(x) for x in shlex.split(os.environ['PACKED_SNAPS'])]
+          assert len(p) == 1 and p[0].name == 'uniqueoss-ing_0.1.2_amd64.snap', p
+          assert p[0].is_file() and not p[0].is_symlink()
+          shutil.copyfile(p[0], pathlib.Path('snap-output') / p[0].name)
+          PY
+          cd snap-output
+          sha256sum uniqueoss-ing_0.1.2_amd64.snap > SHA256SUMS
+          unsquashfs -no-progress -d "$RUNNER_TEMP/ing-snap-inspect" uniqueoss-ing_0.1.2_amd64.snap
+          tree="$RUNNER_TEMP/ing-snap-inspect"
+          python3 - "$tree" <<'PY'
+          from pathlib import Path
+          import sys, yaml
+          p=Path(sys.argv[1])
+          m=yaml.safe_load((p/'meta/snap.yaml').read_text())
+          assert m['name']=='uniqueoss-ing' and m['version']=='0.1.2'
+          assert m['base']=='core24' and m['confinement']=='strict' and m['grade']=='devel'
+          a=m['apps']['uniqueoss-ing']
+          assert set(a.get('plugs',[]))=={'home','removable-media'}
+          assert 'daemon' not in a
+          PY
+          printf '%s  %s\n' 9938fe61a439d201f8f645e73476c47d5045a1802633ca46ddc9997080211659 "$tree/usr/share/uniqueoss-ing/ing.pyz" cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 "$tree/usr/share/doc/uniqueoss-ing/LICENSE" | sha256sum -c -
+          test -s "$tree/snap/manifest.yaml"
+          cp "$tree/snap/manifest.yaml" BUILD-MANIFEST.yaml
+          test -n "$SNAPCRAFT_REVISION" && test -n "$LXD_REVISION"
+          printf 'snapcraft_revision=%s\nlxd_revision=%s\n' "$SNAPCRAFT_REVISION" "$LXD_REVISION" > BUILD-TOOL-REVISIONS.txt
+          cp "$tree/meta/snap.yaml" PACKED-METADATA.yaml
+          find "$tree/usr/share/doc" -type f \( -name copyright -o -name LICENSE -o -name 'LICENSE.*' \) -printf '%P\n' | sort > LICENSE-INVENTORY.txt
+          printf '%s\n' 'Candidate only. Staged package notices, SBOM, corresponding-source obligations, and distribution rights still require review. No Store publication or GUI/USB qualification.' > REVIEW-PENDING.txt
+          printf 'snap_sha256=%s\n' "$(cut -d ' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-snap-amd64-candidate
+          path: snap-output/
+          if-no-files-found: error
+          retention-days: 7
+
+  confined-local-test:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_SNAP_SHA256: ${{ needs.pack.outputs.snap_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-0.1.2-snap-amd64-candidate
+          path: snap-output
+      - name: Verify candidate and require active strict confinement
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends snapd squashfs-tools
+          sudo systemctl start snapd.socket
+          test "$(snap debug confinement)" = strict
+          cd snap-output
+          printf '%s  %s\n' "$EXPECTED_SNAP_SHA256" uniqueoss-ing_0.1.2_amd64.snap | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          unsquashfs -no-progress -d "$RUNNER_TEMP/ing-snap-test" uniqueoss-ing_0.1.2_amd64.snap
+      - name: Run exact unpacked candidate under snap try (no Store claim)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if snap list uniqueoss-ing >/dev/null 2>&1; then
+            echo 'Unexpected existing snap; refusing replacement.' >&2
+            exit 1
+          fi
+          sudo snap try "$RUNNER_TEMP/ing-snap-test"
+          trap 'sudo snap remove --purge uniqueoss-ing' EXIT
+          snap list uniqueoss-ing > snap-output/snap-status.txt
+          snap list core24 > snap-output/base-revision.txt
+          test -s /snap/core24/current/usr/share/snappy/dpkg.list
+          cp /snap/core24/current/usr/share/snappy/dpkg.list snap-output/base-package-inventory.txt
+          if grep -E '(^|[[:space:],])(devmode|classic)([[:space:],]|$)' snap-output/snap-status.txt; then
+            echo 'Strict confinement required.' >&2
+            exit 1
+          fi
+          profile=$(printf '%s\n' 'cat /proc/self/attr/current' 'exit' | snap run --shell uniqueoss-ing)
+          printf '%s\n' "$profile" | tee snap-output/apparmor-profile.txt
+          printf '%s\n' "$profile" | grep -Fx 'snap.uniqueoss-ing.uniqueoss-ing (enforce)'
+          snap connections uniqueoss-ing | tee snap-output/connections.txt
+          # Only synthetic ordinary and hidden home fixtures. USB interface remains disconnected.
+          awk '$1=="home" && $2=="uniqueoss-ing:home" && $3!="-" {found=1} END {exit !found}' snap-output/connections.txt
+          awk '$1=="removable-media" && $2=="uniqueoss-ing:removable-media" && $3=="-" {found=1} END {exit !found}' snap-output/connections.txt
+          sh packaging/snap/smoke-snap.sh | tee snap-output/installed-smoke.log
+          sudo snap remove --purge uniqueoss-ing
+          trap - EXIT
+          ! snap list uniqueoss-ing >/dev/null 2>&1
+          printf '%s\n' 'PASS: strict local snap try test only. No Store assertion, USB, ARM64, GUI or release qualification claimed.' | tee -a snap-output/installed-smoke.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-0.1.2-snap-amd64-local-test
+          path: |
+            snap-output/snap-status.txt
+            snap-output/base-revision.txt
+            snap-output/base-package-inventory.txt
+            snap-output/apparmor-profile.txt
+            snap-output/connections.txt
+            snap-output/installed-smoke.log
+          if: always()
+          if-no-files-found: ignore
+          retention-days: 7

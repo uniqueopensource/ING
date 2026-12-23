@@ -1,0 +1,63 @@
+name: uniqueoss-ing
+base: core24
+version: '0.1.2'
+summary: Local requirement graphs and verified change-impact planning
+description: |
+  ING helps identify which declared local work can be reused, redone, or
+  reviewed when requirements or files change. It creates local evidence
+  snapshots and change-impact reports for user-selected project folders.
+
+  This candidate packages the command-line application only. No background
+  service or network connection is needed.
+license: Apache-2.0
+grade: devel
+confinement: strict
+
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+  arm64:
+    build-on: [arm64]
+    build-for: [arm64]
+
+apps:
+  uniqueoss-ing:
+    command: bin/ing
+    plugs:
+      - home
+      - removable-media
+
+parts:
+  ing:
+    plugin: nil
+    source: https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip
+    source-type: zip
+    source-checksum: sha256/d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c
+    stage-packages:
+      - python3.12
+      - libpython3.12-stdlib
+    override-build: |
+      set -eu
+      printf '%s  %s\n' 9938fe61a439d201f8f645e73476c47d5045a1802633ca46ddc9997080211659 "$CRAFT_PART_SRC/ing.pyz" | sha256sum -c -
+      install -Dm644 "$CRAFT_PART_SRC/ing.pyz" "$CRAFT_PART_INSTALL/usr/share/uniqueoss-ing/ing.pyz"
+      install -Dm644 "$CRAFT_PART_SRC/LICENSE" "$CRAFT_PART_INSTALL/usr/share/doc/uniqueoss-ing/LICENSE"
+      install -Dm644 "$CRAFT_PART_SRC/README.md" "$CRAFT_PART_INSTALL/usr/share/doc/uniqueoss-ing/README.md"
+      install -Dm644 "$CRAFT_PART_SRC/SECURITY.md" "$CRAFT_PART_INSTALL/usr/share/doc/uniqueoss-ing/SECURITY.md"
+      install -Dm644 "$CRAFT_PART_SRC/QUALIFICATION.md" "$CRAFT_PART_INSTALL/usr/share/doc/uniqueoss-ing/QUALIFICATION.md"
+      mkdir -p "$CRAFT_PART_INSTALL/bin"
+      cat > "$CRAFT_PART_INSTALL/bin/ing" <<'LAUNCHER'
+      #!/bin/sh
+      set -eu
+      # Snapcraft may omit packages already supplied by the pinned core24 base.
+      # /usr/bin is the base namespace under strict confinement, not a host PATH lookup.
+      if [ -x "$SNAP/usr/bin/python3.12" ] && [ -f "$SNAP/usr/lib/python3.12/encodings/__init__.py" ]; then
+        exec "$SNAP/usr/bin/python3.12" -I -X utf8 "$SNAP/usr/share/uniqueoss-ing/ing.pyz" "$@"
+      elif [ -x /usr/bin/python3.12 ]; then
+        exec /usr/bin/python3.12 -I -X utf8 "$SNAP/usr/share/uniqueoss-ing/ing.pyz" "$@"
+      else
+        printf '%s\n' 'ING requires the packaged Python 3.12 runtime; this candidate cannot launch.' >&2
+        exit 1
+      fi
+      LAUNCHER
+      chmod 755 "$CRAFT_PART_INSTALL/bin/ing"
