@@ -2,6 +2,13 @@ name: RPM package qualification (ING 0.1.2)
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Qualification scope. Fedora only retests the RPM; both also requires normal openSUSE signature checks.'
+        type: choice
+        options: [both, fedora-only]
+        default: both
+        required: true
 
 permissions:
   contents: read
@@ -71,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [fedora43, opensuse-leap16]
+        distro: ${{ fromJSON(inputs.target == 'fedora-only' && '["fedora43"]' || '["fedora43","opensuse-leap16"]') }}
     env:
       EXPECTED_RPM_SHA256: ${{ needs.build-rpm.outputs.rpm_sha256 }}
       EXPECTED_PYZ_SHA256: ${{ needs.build-rpm.outputs.pyz_sha256 }}

@@ -29,7 +29,12 @@ ing plan "$work/baseline.json" "$manifest" --out "$work/plan.json" --format json
 result=$?
 set -e
 test "$result" = 2
-cmp "$work/plan.json" "$work/original.json"
+python3 - "$work/plan.json" "$work/original.json" <<'PY'
+import sys
+from pathlib import Path
+if Path(sys.argv[1]).read_bytes() != Path(sys.argv[2]).read_bytes():
+    raise SystemExit("Existing plan changed after overwrite was refused")
+PY
 printf '%s\n' 'Updated work' > "$work/My files – 数据/report.txt"
 set +e
 ing check-plan "$work/baseline.json" "$manifest" "$work/plan.json"
