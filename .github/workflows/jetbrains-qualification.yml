@@ -1,0 +1,54 @@
+name: ING JetBrains plugin qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-test-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: packaging/jetbrains
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify bundled ING release schema
+        run: sha256sum --check SCHEMA.sha256
+      - name: Download and verify official pinned Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ing-gradle"
+          mkdir "$tmp"
+          curl --fail --silent --show-error --location --max-time 300 \
+            https://services.gradle.org/distributions/gradle-9.2.1-bin.zip \
+            -o "$tmp/gradle-9.2.1-bin.zip"
+          printf '%s  %s\n' \
+            '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' \
+            "$tmp/gradle-9.2.1-bin.zip" | sha256sum --check -
+          unzip -q "$tmp/gradle-9.2.1-bin.zip" -d "$tmp"
+          printf '%s\n' "$tmp/gradle-9.2.1/bin" >> "$GITHUB_PATH"
+      - name: Build and exercise real IntelliJ fixture tests; verify plugin descriptor and compatibility
+        run: gradle --no-daemon --stacktrace test buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
+      - name: Require reports and record package digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$(find build/test-results/test -type f -name 'TEST-*.xml' -print -quit)"
+          test -n "$(find build/reports/pluginVerifier -type f -print -quit)"
+          sha256sum build/distributions/*.zip > build/distributions/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-jetbrains-qualified-candidate
+          if-no-files-found: error
+          path: |
+            packaging/jetbrains/build/distributions/*.zip
+            packaging/jetbrains/build/distributions/SHA256SUMS
+            packaging/jetbrains/build/test-results/test/
+            packaging/jetbrains/build/reports/pluginVerifier/

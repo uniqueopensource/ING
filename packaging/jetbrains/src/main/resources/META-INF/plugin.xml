@@ -1,0 +1,20 @@
+<idea-plugin>
+    <id>com.uniqueoss.ing</id>
+    <name>UniqueOSS ING Manifest</name>
+    <vendor url="https://uniqueoss.com">UniqueOSS</vendor>
+    <description><![CDATA[
+        JSON syntax support and a bundled local ING 1 manifest schema for .ing files.
+        The plugin does not run ING commands, evaluate artifacts, inspect unrelated files,
+        access credentials, or make network requests. The JSON schema is a structural
+        check, not a complete ING graph or evidence validation.
+    ]]></description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.json</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="ING Manifest" language="JSON" implementationClass="com.uniqueoss.ing.IngFileType"
+                  fieldName="INSTANCE" extensions="ing"/>
+    </extensions>
+    <extensions defaultExtensionNs="JavaScript.JsonSchema">
+        <ProviderFactory implementation="com.uniqueoss.ing.IngManifestSchemaFactory"/>
+    </extensions>
+</idea-plugin>
