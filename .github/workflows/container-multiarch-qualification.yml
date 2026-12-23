@@ -1,0 +1,97 @@
+name: ING native amd64 and arm64 container qualification only
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ing-multiarch-qualification-0.1.2
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            uname: x86_64
+            base_digest: sha256:2250ab58be81eeb3fc8bf1aed26c0cf3f3067a82646d2d769e032613e7432d7f
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            uname: aarch64
+            base_digest: sha256:251373b7c475f5f42f495b820558fab766b6fda7965d759d25db2f27ebbcc617
+    env:
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_UNAME: ${{ matrix.uname }}
+      BASE_DIGEST: ${{ matrix.base_digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check native architecture and verify locked source
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_UNAME"
+          test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
+          grep -Fx "FROM python:3.13-slim-bookworm@$BASE_DIGEST" "container/Dockerfile.$ARCH"
+          test "$(cat container/requirements.txt)" = 'uniqueoss-ing==0.1.2 --hash=sha256:f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0'
+      - name: Build only a local image from the verified wheel
+        run: |
+          set -euo pipefail
+          docker build --pull --platform "linux/$ARCH" --tag "ing-local-qualify:0.1.2-$ARCH" -f "container/Dockerfile.$ARCH" container/
+      - name: Native CLI smoke test with local read-only synthetic inputs
+        run: |
+          set -euo pipefail
+          image="ing-local-qualify:0.1.2-$ARCH"
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '10001:10001'
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$ARCH"
+          input="$GITHUB_WORKSPACE/examples/report"
+          output="$(mktemp -d)"
+          chmod 755 "$output"
+          before="$(find "$input" -type f -print0 | sort -z | xargs -0 sha256sum)"
+          ing_docker() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --mount "type=bind,source=$input,target=/work,readonly" \
+              --mount "type=bind,source=$output,target=/evidence,readonly" "$image" "$@"
+          }
+          test "$(ing_docker --version)" = 'ING 0.1.2'
+          ing_docker doctor --root /work > "$output/doctor.json"
+          ing_docker validate /work/original.ing
+          ing_docker snapshot /work/original.ing --root /work > "$output/baseline.json"
+          ing_docker verify /evidence/baseline.json
+          set +e
+          ing_docker plan /evidence/baseline.json /work/changed.ing --root /work --format json > "$output/plan.json"
+          result=$?
+          set -e
+          test "$result" -eq 3
+          python3 - "$output/plan.json" "$output/doctor.json" "$EXPECTED_UNAME" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          health = json.load(open(sys.argv[2], encoding="utf-8"))
+          assert plan["counts"] == {"reuse": 2, "redo": 2, "review": 0}, plan["counts"]
+          assert health["architecture"] == sys.argv[3], health["architecture"]
+          assert health["workspace_readable"] and health["python_supported"]
+          print("Native architecture and actual container planning smoke test passed")
+          PY
+          ing_docker check-plan /evidence/baseline.json /work/changed.ing /evidence/plan.json --root /work
+          test "$before" = "$(find "$input" -type f -print0 | sort -z | xargs -0 sha256sum)"
+      - name: Save only the qualified local image and checksum evidence
+        run: |
+          set -euo pipefail
+          image="ing-local-qualify:0.1.2-$ARCH"
+          mkdir -p qualified-multiarch
+          docker save "$image" -o "qualified-multiarch/ing-0.1.2-$ARCH.tar"
+          cd qualified-multiarch
+          sha256sum "ing-0.1.2-$ARCH.tar" > SHA256SUMS
+          printf '%s\n' "architecture=$ARCH" "base=$BASE_DIGEST" "application_wheel_sha256=f48163307302a6386db11196866b06b0d1dabfc4457db69924554188f0e2c9c0" "image_id=$(docker image inspect --format '{{.Id}}' "$image")" "tested=true" > qualification.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-0.1.2-linux-${{ matrix.arch }}-container-qualified
+          path: qualified-multiarch/
+          retention-days: 7
+          if-no-files-found: error
