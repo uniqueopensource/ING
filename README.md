@@ -1,7 +1,7 @@
 # ING
 **Intent graph for verified work reuse.**
 
-Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Packaged public releases are pending.
+Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Download the [tested public release](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) or install from [PyPI](https://pypi.org/project/uniqueoss-ing/).
 
 An open, local change-impact planner. Define what each deliverable depends on.
 Capture the verified outputs. When a requirement or input changes, ING identifies
@@ -23,7 +23,14 @@ data predicates make the decision inspectable.
 
 ## Install locally
 
-Python 3.10+ is required. From a trusted checkout:
+Python 3.10+ is required. Install the published package:
+
+```bash
+python -m pip install uniqueoss-ing
+ing doctor
+```
+
+From a trusted source checkout:
 
 ```bash
 python -m pip install .
@@ -137,7 +144,7 @@ does not regenerate artifacts. See [format guide](spec/ING-1.md).
 | Change-impact planner | Deterministic topological traversal, fail-closed review |
 | Reports | Human-readable terminal and offline HTML; portable JSON plan |
 
-Desktop interactions require separate GUI qualification. The underlying operations
+Automated desktop widget qualification passed; manual native file picker testing remains separate. The underlying operations
 are shared with the tested CLI and do not add execution authority.
 
 The library also exposes `validate`, `capture`, `verify_snapshot`, `plan`, and `check_plan`.
@@ -165,8 +172,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 Run `python scripts/portable_smoke.py path/to/ing.pyz` to check the portable artifact on a new host.
 
 On Windows PowerShell set `$env:PYTHONPATH = 'src'` then run the same Python
-command. CI configuration covers Linux, Windows and macOS with supported Python
-versions; until CI has actually run, do not claim qualification there.
+command. CI passed on Linux, Windows and macOS for Python 3.10–3.13; see the linked qualification report for exact hosts and checks.
 
 ## Current boundaries
 

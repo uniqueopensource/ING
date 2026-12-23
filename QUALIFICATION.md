@@ -23,7 +23,7 @@ These are verified automated hosted-runner tests, not independent certification
 or a guarantee for every OS release, filesystem, CPU architecture or display.
 Native file-dialog interactions are stubbed in the automation; manual product
 UX, actual USB/exFAT media, additional CPU architectures, and independent
-review remain separate checks. Packaged public releases are pending.
+review remain separate checks. The tested package is available on [GitHub Releases](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) and [PyPI](https://pypi.org/project/uniqueoss-ing/0.1.2/).
 
 ING performs local, declared-dependency observation only. It does not
 execute tasks, contact services or modify artifacts. Do not represent
