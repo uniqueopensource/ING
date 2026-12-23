@@ -52,3 +52,12 @@ jobs:
             packaging/jetbrains/build/distributions/SHA256SUMS
             packaging/jetbrains/build/test-results/test/
             packaging/jetbrains/build/reports/pluginVerifier/
+      - name: Retain fixture and verifier reports on failure (no plugin archive)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ing-jetbrains-diagnostic-reports
+          if-no-files-found: ignore
+          path: |
+            packaging/jetbrains/build/test-results/test/
+            packaging/jetbrains/build/reports/pluginVerifier/

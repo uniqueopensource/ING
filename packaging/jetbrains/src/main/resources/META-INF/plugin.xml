@@ -11,7 +11,7 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.json</depends>
     <extensions defaultExtensionNs="com.intellij">
-        <fileType name="ING Manifest" language="JSON" implementationClass="com.uniqueoss.ing.IngFileType"
+        <fileType name="ING Manifest" implementationClass="com.uniqueoss.ing.IngFileType"
                   fieldName="INSTANCE" extensions="ing"/>
     </extensions>
     <extensions defaultExtensionNs="JavaScript.JsonSchema">
