@@ -13,7 +13,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       MACPORTS_PKG: MacPorts-2.12.7-15-Sequoia.pkg
       MACPORTS_PKG_SHA256: 87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63
@@ -59,21 +59,32 @@ jobs:
           (
             sw_vers
             uname -m
+            xcode-select -p
+            xcodebuild -version
+            if pkgutil --pkg-info=com.apple.pkg.CLTools_Executables; then
+              :
+            else
+              echo "No standalone Command Line Tools package receipt; Xcode build version recorded above."
+            fi
             /opt/local/bin/port version
-            /opt/local/bin/port -D "$portdir" lint --nitpick
+            /opt/local/bin/port -D "$portdir" lint --nitpick 2>&1 | tee qualification-output/macports-lint.txt
+            grep -F "0 errors and 0 warnings found." qualification-output/macports-lint.txt
             sudo /opt/local/bin/port -D "$portdir" test
-            sudo /opt/local/bin/port -D "$portdir" install
+            # Force the target to build fresh in trace mode after normal tests.
+            sudo /opt/local/bin/port -D "$portdir" clean
+            sudo /opt/local/bin/port -D "$portdir" -vst install
             /opt/local/bin/port installed uniqueoss-ing
             /opt/local/bin/port contents uniqueoss-ing
             test -x /opt/local/bin/ing
             env -u PYTHONPATH -u PYTHONHOME python3 packaging/extra/native-candidates/smoke.py /opt/local/bin/ing
             sudo /opt/local/bin/port uninstall uniqueoss-ing
             test ! -e /opt/local/bin/ing
-            echo "Scope: local port CLI build, test, install and removal; not a MacPorts archive listing or GUI test."
-          ) | tee qualification-output/macports.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+            echo "Scope: local port lint, CLI build, unit tests, trace-mode install and removal; not a MacPorts archive listing or GUI test."
+          ) 2>&1 | tee qualification-output/macports.txt
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ing-macports-${{ matrix.runner }}
-          path: qualification-output/macports.txt
+          path: qualification-output/
           if-no-files-found: error
           retention-days: 7
