@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="8B3B109B-38F2-5A85-8EA2-5C49B51A1092" Name="ING" Language="1033" Version="0.1.2" Manufacturer="UniqueOSS" UpgradeCode="49581275-5B2C-54F2-B8E6-6B94B9297887">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ING is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="UniqueOSS ING">
+          <Component Id="IngUserFiles" Guid="1B2A75B8-16FF-5B66-9BDF-A65F6B240C47" Win64="yes">
+            <RegistryValue Root="HKCU" Key="Software\UniqueOSS\ING" Name="InstallDir" Value="[INSTALLDIR]" Type="string" KeyPath="yes" />
+            <File Id="IngLauncher" Source="$(var.PayloadDir)\ing.cmd" />
+            <File Id="IngZipapp" Source="$(var.PayloadDir)\ing.pyz" />
+            <File Id="IngDesktopLauncher" Source="$(var.PayloadDir)\Open ING.cmd" />
+            <File Id="IngReadme" Source="$(var.PayloadDir)\README.md" />
+            <File Id="IngLicense" Source="$(var.PayloadDir)\LICENSE" />
+            <File Id="IngQualification" Source="$(var.PayloadDir)\QUALIFICATION.md" />
+            <File Id="IngSecurity" Source="$(var.PayloadDir)\SECURITY.md" />
+            <Environment Id="IngPath" Name="PATH" Value="[INSTALLDIR]" Permanent="no" Part="last" Action="set" System="no" />
+            <RemoveFolder Id="RemoveIngDir" Directory="INSTALLDIR" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Ing" Title="ING portable application (Python 3.10+ required separately)" Level="1">
+      <ComponentRef Id="IngUserFiles" />
+    </Feature>
+  </Product>
+</Wix>

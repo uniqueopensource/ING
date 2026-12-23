@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>uniqueoss-ing</id>
+    <version>0.1.2</version>
+    <title>ING</title>
+    <authors>UniqueOSS</authors>
+    <owners>UniqueOSS</owners>
+    <projectUrl>https://github.com/uniqueopensource/ING</projectUrl>
+    <packageSourceUrl>https://github.com/uniqueopensource/ING/tree/main/integrations/windows/chocolatey</packageSourceUrl>
+    <licenseUrl>https://github.com/uniqueopensource/ING/blob/v0.1.2/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <description>ING is a local requirement graph and verified change-impact planner. This package wraps the published 0.1.2 testing release and requires Python. It does not bundle its interpreter, execute project tasks, or publish a production-readiness claim.</description>
+    <summary>Portable requirement graphs and verified local change-impact planning</summary>
+    <tags>ing uniqueoss python cli testing requirements</tags>
+    <dependencies>
+      <dependency id="python313" version="[3.13.0,3.14.0)" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

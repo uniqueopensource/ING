@@ -1,0 +1,66 @@
+name: Scoop standard-user qualification (ING 0.1.2)
+
+# Disposable hosted VM only. No public bucket, policy changes, elevation of test package or publishing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standard-user:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run qualification using genuine disposable standard local account
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'ing-ci-scoop'
+          if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { throw 'Refusing to modify an existing account.' }
+          $stage = Join-Path ([Environment]::GetFolderPath('CommonDocuments')) ('ING qualification ' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item integrations/windows/scoop/qualify-standard-user.ps1,integrations/windows/scoop/ing.json,integrations/windows/tests/smoke-ing.ps1 $stage
+          $policyBefore = Get-ExecutionPolicy -List | Out-String
+          $secure = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + '!aA7') -AsPlainText -Force
+          $created = $false
+          $logOut = Join-Path $env:RUNNER_TEMP 'ing-scoop-stdout.log'
+          $logErr = Join-Path $env:RUNNER_TEMP 'ing-scoop-stderr.log'
+          try {
+            # The hosted runner provisioning token is already admin. Only create a disposable standard account.
+            New-LocalUser -Name $name -Password $secure -Description 'Disposable ING Scoop qualification account' | Out-Null
+            $created = $true
+            $u = Get-LocalUser -Name $name
+            $users = Get-LocalGroup -SID 'S-1-5-32-545'
+            if (-not (Get-LocalGroupMember -Group $users.Name | Where-Object { $_.SID -eq $u.SID })) {
+              Add-LocalGroupMember -Group $users.Name -Member $u
+            }
+            $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$secure)
+            $child = Join-Path $stage 'qualify-standard-user.ps1'
+            $exe = (Get-Command pwsh.exe -ErrorAction Stop).Source
+            # Normal supported alternate-user process; no execution policy argument.
+            $args = @('-NoProfile','-NonInteractive','-File',('"{0}"' -f $child))
+            $p = Start-Process -FilePath $exe -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $args -RedirectStandardOutput $logOut -RedirectStandardError $logErr -Wait -PassThru
+            Get-Content $logOut
+            Get-Content $logErr
+            if ($p.ExitCode -ne 0) { throw "Standard-user qualification failed or environment unsupported: $($p.ExitCode)" }
+            if ((Get-ExecutionPolicy -List | Out-String) -ne $policyBefore) { throw 'Provisioning execution policy unexpectedly changed.' }
+            if (-not (Select-String -Path $logOut -Pattern '^PASS: genuine non-admin standard test account')) { throw 'Qualification result missing.' }
+          } finally {
+            if ($created) { Remove-LocalUser -Name $name }
+            # Runner VM and its standard-user profile are discarded by the hosted provider.
+          }
+          $out = Join-Path $env:GITHUB_WORKSPACE 'scoop-candidate'
+          New-Item -ItemType Directory $out | Out-Null
+          Copy-Item integrations/windows/scoop/ing.json "$out/ing.json"
+          Copy-Item $logOut "$out/qualification.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-scoop-qualified-candidate
+          path: scoop-candidate/
+          if-no-files-found: error
+          retention-days: 7

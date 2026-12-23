@@ -1,0 +1,8 @@
+Official project: https://github.com/uniqueopensource/ING
+Official version 0.1.2 testing release:
+https://github.com/uniqueopensource/ING/releases/tag/v0.1.2
+Package downloads the original release archive through standard Chocolatey helpers:
+https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Portable.zip
+SHA256: d42e8c1e35a55ee8f199d35c2620831333a6f839555dae859f8f592a2a13265c
+This payload is Python-dependent. Chocolatey declares the python313 package as a dependency.
+No Python runtime is redistributed by this ING package.
