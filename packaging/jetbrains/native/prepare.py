@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 temp = Path(os.environ["RUNNER_TEMP"])
 root = temp / "ing-native"
-archive_path = temp / "ing-licensed-artifact" / "distributions" / "ing-jetbrains-0.1.2.zip"
+archive_path = temp / "ing-licensed-artifact" / "ing-jetbrains-qualified-candidate" / "distributions" / "ing-jetbrains-0.1.2.zip"
 archive = archive_path.read_bytes()
 digest = "69f6635edbc4793780b8b1c2bb380687f9bf0851124c106d1026f1c9a420d0b2"
 assert len(archive) == 10928
