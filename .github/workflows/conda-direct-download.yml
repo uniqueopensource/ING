@@ -1,0 +1,169 @@
+name: Publish previously qualified Conda direct download (ing 0.1.2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Attach the exact tested .conda file to existing v0.1.2 GitHub release (no replacement)
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PACKAGE: uniqueoss-ing-0.1.2-pyh7511447_0.conda
+  PACKAGE_SHA256: 9b8720425e5c707848e6363483425646a84cc60f61aecf16827641d2e81d7984
+  LICENSE_SHA256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify original and supplemental workflow results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/uniqueopensource/ING/actions/runs/51341368252 > original-run.json
+          gh api repos/uniqueopensource/ING/actions/runs/51342588251 > supplemental-run.json
+          gh api repos/uniqueopensource/ING/actions/runs/51341368252/jobs > original-jobs.json
+          gh api repos/uniqueopensource/ING/actions/runs/51342588251/jobs > supplemental-jobs.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          def load(name):
+              return json.loads(Path(name).read_text())
+
+          for file, run_id, workflow, conclusion, head in (
+              ('original-run.json', 51341368252, 'conda-qualification.yml', 'failure', '8da655d3d53e08f3ecbda47ac4b7b27c235a176a'),
+              ('supplemental-run.json', 51342588251, 'conda-windows-official-qualification.yml', 'success', 'cb1d49b12a3828f31fda8898fdc980fa9caf6ea8'),
+          ):
+              data = load(file)
+              assert data['id'] == run_id
+              assert data['path'].split('@')[0] == '.github/workflows/' + workflow
+              assert data['status'] == 'completed' and data['conclusion'] == conclusion
+              assert data['event'] == 'workflow_dispatch'
+              assert data['head_sha'] == head and data['run_attempt'] == 1
+              assert data['head_repository']['full_name'] == 'uniqueopensource/ING'
+
+          expected_original = {
+              'build': 'success',
+              'installed (ubuntu-24.04, 3.10)': 'success',
+              'installed (ubuntu-24.04, 3.13)': 'success',
+              'installed (macos-15, 3.10)': 'success',
+              'installed (macos-15, 3.13)': 'success',
+              'installed (windows-2025, 3.10)': 'failure',
+              'installed (windows-2025, 3.13)': 'failure',
+          }
+          expected_supplemental = {
+              'official-conda-windows (3.10)': 'success',
+              'official-conda-windows (3.13)': 'success',
+          }
+
+          for file, expected in (('original-jobs.json', expected_original),
+                                 ('supplemental-jobs.json', expected_supplemental)):
+              jobs = load(file)['jobs']
+              assert len(jobs) == len(expected)
+              assert all(j['status'] == 'completed' for j in jobs)
+              assert {j['name']: j['conclusion'] for j in jobs} == expected
+          print('Verified build and six intended installer jobs; two original micromamba Windows failures retained.')
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ing-noarch-0.1.2
+          path: conda-output
+          repository: uniqueopensource/ING
+          run-id: 51341368252
+          github-token: ${{ github.token }}
+      - name: Verify exact immutable package and license
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd conda-output
+          printf '%s  %s\n' "$PACKAGE_SHA256" "$PACKAGE" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          python - <<'PY'
+          import hashlib, io, json, os, subprocess, tarfile, zipfile
+          from pathlib import Path
+          package = os.environ['PACKAGE']
+          expected = os.environ['PACKAGE_SHA256']
+          assert Path('SHA256SUMS').read_text().split() == [expected, package]
+          with zipfile.ZipFile(package) as archive:
+              names = [n for n in archive.namelist() if n.startswith('info-') and n.endswith('.tar.zst')]
+              assert len(names) == 1
+              compressed = archive.read(names[0])
+          data = subprocess.run(['zstd', '-d', '-c'], input=compressed, capture_output=True, check=True).stdout
+          with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as info:
+              index = json.load(info.extractfile('info/index.json'))
+              about = json.load(info.extractfile('info/about.json'))
+              license_bytes = info.extractfile('info/licenses/LICENSE').read()
+          assert index['name'] == 'uniqueoss-ing' and index['version'] == '0.1.2'
+          assert index['subdir'] == 'noarch' and index['noarch'] == 'python'
+          assert index['license'] == about['license'] == 'Apache-2.0'
+          assert hashlib.sha256(license_bytes).hexdigest() == os.environ['LICENSE_SHA256']
+          print('Exact package SHA256 and embedded Apache-2.0 license verified.')
+          PY
+          cp SHA256SUMS ING-Conda-SHA256SUMS.txt
+          cat > ING-Conda-Qualification.txt <<'TEXT'
+          ing 0.1.2 noarch Python package — direct GitHub Release download only.
+          Original build and Linux/macOS micromamba install tests:
+          https://github.com/uniqueopensource/ING/actions/runs/51341368252
+          Supplemental official Conda 26.10.0 Windows AMD64 install tests:
+          https://github.com/uniqueopensource/ING/actions/runs/51342588251
+          All six intended installer jobs passed: Linux/macOS micromamba and
+          Windows official Conda, Python 3.10 and 3.13. The original two Windows
+          micromamba jobs failed on Unicode absolute path arguments and remain
+          unresolved. Desktop GUI is not qualified. No Anaconda channel or
+          conda-forge feedstock publication or acceptance is implied.
+          Use a fresh Conda environment with Python 3.10+ and install the verified
+          local package with official Conda on Windows (not micromamba).
+          TEXT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-conda-direct-download
+          path: |
+            conda-output/uniqueoss-ing-0.1.2-pyh7511447_0.conda
+            conda-output/ING-Conda-SHA256SUMS.txt
+            conda-output/ING-Conda-Qualification.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  attach-tested-conda:
+    needs: verify
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'uniqueopensource/ING' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-conda-direct-download
+          path: conda-output
+      - name: Attach only tested package and verification notes to existing release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd conda-output
+          printf '%s  %s\n' "$PACKAGE_SHA256" "$PACKAGE" | sha256sum -c -
+          sha256sum -c ING-Conda-SHA256SUMS.txt
+          gh release view v0.1.2 --repo uniqueopensource/ING --json tagName,isDraft,assets > release-info.json
+          python - <<'PY'
+          import json, os
+          data = json.load(open('release-info.json'))
+          assert data['tagName'] == 'v0.1.2' and not data['isDraft']
+          names = {a['name'] for a in data['assets']}
+          forbidden = {os.environ['PACKAGE'], 'ING-Conda-SHA256SUMS.txt', 'ING-Conda-Qualification.txt'}
+          assert not (names & forbidden), 'Refusing to replace any existing release asset'
+          PY
+          # Deliberately omit --clobber. Existing assets must never be replaced.
+          gh release upload v0.1.2 --repo uniqueopensource/ING \
+            "$PACKAGE" ING-Conda-SHA256SUMS.txt ING-Conda-Qualification.txt
