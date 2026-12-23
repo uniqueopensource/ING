@@ -3,6 +3,12 @@ name: Native packaging qualification (ING 0.1.2)
 # Manual candidate only. No publish, tag, package registry, or release permissions.
 on:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run Windows x64 only (otherwise all supported architectures)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,12 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: ubuntu-22.04, target: linux-x64, machine: x86_64 }
-          - { runner: ubuntu-22.04-arm, target: linux-arm64, machine: aarch64 }
-          - { runner: windows-2025, target: windows-x64, machine: AMD64 }
-          - { runner: macos-15-intel, target: macos-x64, machine: x86_64 }
-          - { runner: macos-15, target: macos-arm64, machine: arm64 }
+        include: >-
+          ${{ fromJSON(inputs.windows_only && '[{"runner":"windows-2025","target":"windows-x64","machine":"AMD64"}]' || '[{"runner":"ubuntu-22.04","target":"linux-x64","machine":"x86_64"},{"runner":"ubuntu-22.04-arm","target":"linux-arm64","machine":"aarch64"},{"runner":"windows-2025","target":"windows-x64","machine":"AMD64"},{"runner":"macos-15-intel","target":"macos-x64","machine":"x86_64"},{"runner":"macos-15","target":"macos-arm64","machine":"arm64"}]') }}
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -109,7 +111,7 @@ jobs:
           for key in list(env):
               if key.startswith("PYTHON") or key in {"VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV"}:
                   env.pop(key)
-          env["PATH"] = (str(pathlib.Path(env["SystemRoot"]) / "System32") if windows else "")
+          env["PATH"] = (str(pathlib.Path(os.environ["SystemRoot"]) / "System32") if windows else "")
           def run(*args, expected=0):
               result = subprocess.run([str(executable), *map(str,args)], cwd=cwd, env=env,
                                       capture_output=True, timeout=60, encoding="utf-8")
