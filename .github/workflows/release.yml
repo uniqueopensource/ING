@@ -1,0 +1,86 @@
+name: Publish tested ING build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ing-first-package-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 28f93b6f55e82426b187598fcc4bc10d78228e90
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build twine jsonschema .
+      - run: python -m unittest discover -s tests -v
+      - run: python -m build
+      - run: python -m twine check --strict dist/*.whl dist/*.tar.gz
+      - run: python scripts/build_zipapp.py dist/ing.pyz
+      - run: python scripts/portable_smoke.py dist/ing.pyz
+      - name: Package the portable distribution
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile("dist/ING-Portable.zip", "x", zipfile.ZIP_DEFLATED) as out:
+              out.write("dist/ing.pyz", "ing.pyz")
+              for p in sorted(Path("launchers").iterdir()):
+                  if p.is_file():
+                      out.write(p,p.name)
+              for name in ("README.md","LICENSE","QUALIFICATION.md","SECURITY.md"):
+                  out.write(name,name)
+              for p in sorted(Path("examples").rglob("*")):
+                  if p.is_file():
+                      out.write(p,p.as_posix())
+          with zipfile.ZipFile("dist/ING-Portable.zip") as out:
+              assert out.testzip() is None
+          PY
+          cd dist
+          sha256sum *.whl *.tar.gz ing.pyz ING-Portable.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ing-release-assets
+          path: dist/
+          retention-days: 1
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-release-assets
+          path: release
+      - name: Create the initial packaged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.2 release/*.whl release/*.tar.gz release/ing.pyz release/ING-Portable.zip release/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target 28f93b6f55e82426b187598fcc4bc10d78228e90 --title "ING 0.1.2" --prerelease --notes "First packaged beta release. ING is a portable, local, evidence-based change-impact planner. Automated qualification: 12/12 core matrix jobs and 3/3 desktop widget jobs passed on Linux x86-64, Windows AMD64 and macOS ARM64, with 79 tests per job. Python 3.10+ required; optional desktop interface requires Tk. Native file-dialog checks, other architectures and independent review remain separate. No claim of independent production certification. See QUALIFICATION.md for the verified runs."
+  publish-pypi:
+    needs: [build, github-release]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ing-release-assets
+          path: release
+      - run: |
+          mkdir dist
+          cp release/*.whl release/*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
