@@ -1,0 +1,93 @@
+name: Windows EXE installer qualification (ING 0.1.2)
+
+# Build/test only, existing beta MSI payload. No signing, registry submission or publication.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standard-user:
+    if: github.repository == 'uniqueopensource/ING' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: 'x64'
+      - name: Verify immutable public MSI and compile first-party installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work=Join-Path $env:RUNNER_TEMP 'ing-exe-build'
+          $out=Join-Path $env:GITHUB_WORKSPACE 'exe-candidate'
+          New-Item -ItemType Directory -Path $work,$out | Out-Null
+          $msi=Join-Path $work 'ING-Setup-0.1.2-x64.msi'
+          Invoke-WebRequest -Uri 'https://github.com/uniqueopensource/ING/releases/download/v0.1.2/ING-Setup-0.1.2-x64.msi' -OutFile $msi
+          if ((Get-Item $msi).Length -ne 77824 -or (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant() -ne '024e5477799d99d465d8959879c4e504e331ee2af62c2004a725d5a27b039bfc') { throw 'Official MSI digest mismatch.' }
+          # Use the built-in Windows .NET Framework compiler. No third-party installer engine or runtime bundled.
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          if (-not (Test-Path $csc -PathType Leaf)) { throw 'Built-in Windows Framework compiler unavailable.' }
+          Write-Output ('Compiler file version: '+(Get-Item $csc).VersionInfo.FileVersion)
+          $source=Join-Path $env:GITHUB_WORKSPACE 'integrations/windows/exe/Setup.cs'
+          $manifest=Join-Path $env:GITHUB_WORKSPACE 'integrations/windows/exe/Setup.manifest'
+          $exe=Join-Path $out 'ING-Setup-0.1.2-x64.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /warnaserror+ "/win32manifest:$manifest" "/resource:$msi,UniqueOSS.ING.Setup.msi" "/out:$exe" $source
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe -PathType Leaf)) { throw 'First-party setup compilation failed.' }
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne '0.1.2.0') { throw 'Wrong executable file version.' }
+          if ((Get-AuthenticodeSignature -FilePath $exe).Status -ne 'NotSigned') { throw 'Unexpected signature state.' }
+          Write-Output ('Candidate EXE digest: '+(Get-FileHash $exe -Algorithm SHA256).Hash)
+      - name: Install actual EXE and uninstall in genuine disposable standard account
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name='ing-ci-exe'
+          if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { throw 'Refusing to modify an existing account.' }
+          $stage=Join-Path ([Environment]::GetFolderPath('CommonDocuments')) ('ING EXE qualification '+[Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $out=Join-Path $env:GITHUB_WORKSPACE 'exe-candidate'
+          $original=Join-Path $out 'ING-Setup-0.1.2-x64.exe'
+          Copy-Item $original,integrations/windows/exe/qualify-standard-user.ps1,integrations/windows/tests/smoke-ing.ps1 $stage
+          $candidate=Join-Path $stage 'ING-Setup-0.1.2-x64.exe'
+          $sha=(Get-FileHash $original -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-FileHash $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) { throw 'Tested copy differs from candidate.' }
+          $policyBefore=Get-ExecutionPolicy -List | Out-String
+          $secure=ConvertTo-SecureString ([Guid]::NewGuid().ToString('N')+'!aA7') -AsPlainText -Force
+          $created=$false
+          $logOut=Join-Path $env:RUNNER_TEMP 'ing-exe-stdout.log'
+          $logErr=Join-Path $env:RUNNER_TEMP 'ing-exe-stderr.log'
+          try {
+            New-LocalUser -Name $name -Password $secure -Description 'Disposable ING EXE qualification account' | Out-Null
+            $created=$true
+            $u=Get-LocalUser -Name $name
+            $users=Get-LocalGroup -SID 'S-1-5-32-545'
+            if (-not (Get-LocalGroupMember -Group $users.Name | Where-Object {$_.SID -eq $u.SID})) { Add-LocalGroupMember -Group $users.Name -Member $u }
+            $credential=[PSCredential]::new("$env:COMPUTERNAME\$name",$secure)
+            $child=Join-Path $stage 'qualify-standard-user.ps1'
+            $pwsh=(Get-Command pwsh.exe -ErrorAction Stop).Source
+            $args=@('-NoProfile','-NonInteractive','-File',('"{0}"' -f $child),'-PythonDir',('"{0}"' -f $env:pythonLocation))
+            $p=Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $args -RedirectStandardOutput $logOut -RedirectStandardError $logErr -Wait -PassThru
+            Get-Content $logOut
+            Get-Content $logErr
+            if ($p.ExitCode -ne 0) { throw "Standard-user qualification failed: $($p.ExitCode)" }
+            if ((Get-ExecutionPolicy -List | Out-String) -cne $policyBefore) { throw 'Provisioning execution policy changed.' }
+            if (-not (Select-String -Path $logOut -Pattern '^PASS: genuine standard user, exact EXE')) { throw 'Missing qualification result.' }
+            if ((Get-FileHash $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha -or (Get-FileHash $original -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) { throw 'Candidate changed during qualification.' }
+          } finally {
+            if ($created) { Remove-LocalUser -Name $name }
+          }
+          Copy-Item $logOut "$out/qualification.log"
+          "$sha  ING-Setup-0.1.2-x64.exe" | Set-Content -Encoding ascii "$out/SHA256SUMS"
+          @('PASS: unsigned first-party x64 EXE installer of the exact published MSI, standard-user install/uninstall and actual CLI checks.', 'Separate Python runtime required. Uses built-in Windows .NET Framework; no bundled Python or .NET redistributable. Does not add PATH entries, request elevation, download at runtime or sign binaries.', 'GUI interaction not qualified; tested quiet installer. No Store/MSIX/catalog listing or production certification.') | Set-Content -Encoding utf8 "$out/QUALIFICATION.txt"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ING-0.1.2-exe-qualified-candidate
+          path: exe-candidate/
+          if-no-files-found: error
+          retention-days: 7
