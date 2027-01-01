@@ -44,6 +44,7 @@
     "check": {
       "oneOf": [
         {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"nonempty"}}},
+        {"type":"object","additionalProperties":false,"required":["kind","min","max"],"properties":{"kind":{"const":"byte_size"},"min":{"type":"integer","minimum":0,"maximum":33554432},"max":{"type":"integer","minimum":0,"maximum":33554432}}},
         {"type":"object","additionalProperties":false,"required":["kind","text"],"properties":{"kind":{"const":"text_contains"},"text":{"type":"string","minLength":1,"maxLength":1024}}},
         {"type":"object","additionalProperties":false,"required":["kind","pointer","value"],"properties":{"kind":{"const":"json_equals"},"pointer":{"type":"string","maxLength":512,"pattern":"^(?:/(?:[^~]|~[01])*)?$"},"value":{"oneOf":[{"type":"string"},{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},{"type":"boolean"},{"type":"null"}]}}},
         {"type":"object","additionalProperties":false,"required":["kind","min","max"],"properties":{"kind":{"const":"csv_rows"},"min":{"type":"integer","minimum":0,"maximum":1000000},"max":{"type":"integer","minimum":0,"maximum":1000000}}},

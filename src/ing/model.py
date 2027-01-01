@@ -168,6 +168,10 @@ def check(c: Any) -> dict:
     k = c.get("kind")
     if k == "nonempty":
         obj(c, {"kind"}, set(), "nonempty check")
+    elif k == "byte_size":
+        obj(c, {"kind", "min", "max"}, set(), "byte_size check")
+        integer(c["min"], "min", 0, MAX_ARTIFACT_BYTES)
+        integer(c["max"], "max", c["min"], MAX_ARTIFACT_BYTES)
     elif k == "text_contains":
         obj(c, {"kind", "text"}, set(), "text_contains check")
         string(c["text"], "check.text", 1024)
