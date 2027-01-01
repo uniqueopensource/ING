@@ -34,6 +34,42 @@ def manifest():
 
 
 class ModelTests(unittest.TestCase):
+    def test_invalid_references_reported_together(self):
+        m = manifest()
+        m["tasks"][0].update(requirements=["missing"], sources=["absent"])
+        m["tasks"][1]["depends_on"] = ["gone"]
+        expected = ["clean: unknown requirement missing", "clean: unknown source absent",
+                    "total: unknown task prerequisite gone"]
+        for _ in range(2):
+            with self.assertRaises(IngError) as caught:
+                validate(m)
+            self.assertEqual(str(caught.exception).splitlines(), expected)
+            m["tasks"].reverse()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.ing"
+            path.write_text(json.dumps(m), encoding="utf-8")
+            result = subprocess.run([sys.executable, "-m", "ing", "validate", str(path)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            for message in expected:
+                self.assertIn(message, result.stderr)
+
+    def test_missing_checks_and_dependencies(self):
+        m = manifest()
+        m["tasks"][0]["checks"] = []
+        m["tasks"][3]["requirements"] = []
+        with self.assertRaises(IngError) as caught:
+            validate(m)
+        self.assertIn("clean: at least one explicit artifact check", str(caught.exception))
+        self.assertIn("other: declare at least one dependency", str(caught.exception))
+
+    def test_reference_error_limit(self):
+        m = manifest()
+        m["tasks"][0]["sources"] = [f"missing{i}" for i in range(30)]
+        with self.assertRaises(IngError) as caught:
+            validate(m)
+        self.assertEqual(len(str(caught.exception).splitlines()), 20)
+
     def test_invalid_notes(self):
         for group in ("requirements", "sources", "tasks"):
             for value in (None, 42, "  ", "x" * 4097, "a\0b"):

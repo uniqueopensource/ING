@@ -15,6 +15,7 @@ MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 32 * 1024 * 1024
 MAX_ITEMS = 5000
 MAX_EDGES = 100_000
+MAX_TASK_ERRORS = 20
 MAX_INT = (1 << 53) - 1
 ID = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,79}\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -272,10 +273,6 @@ def validate(document: Any) -> dict:
             "artifact": path(v["artifact"], f"{k}.artifact"),
             "checks": [check(c) for c in array(v["checks"], f"{k}.checks", 50)],
         }
-        if not item["checks"]:
-            raise IngError(f"{k}: at least one explicit artifact check is required")
-        if not (item["requirements"] or item["sources"] or item["depends_on"]):
-            raise IngError(f"{k}: declare at least one dependency")
         edges += len(item["requirements"]) + len(item["sources"]) + len(item["depends_on"])
         if edges > MAX_EDGES:
             raise IngError("Manifest exceeds 100,000 dependency edges")
@@ -296,13 +293,29 @@ def validate(document: Any) -> dict:
             prefix = prefix.rsplit("/",1)[0]
             if prefix in claimed:
                 raise IngError(f"File/directory path collision between {claimed[p]} and {claimed[prefix]}")
-    for t in tasks:
-        for k in t["requirements"]:
-            if k not in req_by:
-                raise _unknown(t["id"], "requirement", k, req_by)
-        for k in t["sources"]:
-            if k not in src_by:
-                raise _unknown(t["id"], "source", k, src_by)
+    # Collect independent errors before attempting a topological sort.
+    errors = []
+    references = (("requirements", "requirement", req_by),
+                  ("sources", "source", src_by),
+                  ("depends_on", "task prerequisite", task_by))
+
+    def report(message: str) -> None:
+        errors.append(message)
+        if len(errors) == MAX_TASK_ERRORS:
+            raise IngError("\n".join(errors))
+
+    for task_id in sorted(task_by):
+        task = task_by[task_id]
+        if not task["checks"]:
+            report(f"{task_id}: at least one explicit artifact check is required")
+        if not any(task[field] for field, _, _ in references):
+            report(f"{task_id}: declare at least one dependency")
+        for field, kind, known in references:
+            for key in task[field]:
+                if key not in known:
+                    report(str(_unknown(task_id, kind, key, known)))
+    if errors:
+        raise IngError("\n".join(errors))
     order(tasks)
     return {"format":"ing/1", "project":project, "title":title,
             "requirements":[req_by[k] for k in sorted(req_by)],
