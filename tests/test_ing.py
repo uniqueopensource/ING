@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -456,6 +458,49 @@ class CLITests(unittest.TestCase):
         (self.root/"changed.ing").write_text(json.dumps(m))
         p=self.call("plan","snapshot.json","changed.ing","--format","json")
         self.assertEqual(p.returncode,3,p.stderr);self.assertEqual(json.loads(p.stdout)["counts"]["redo"],1)
+    def test_html_report_shows_folded_current_artifact_evidence(self):
+        m = manifest()
+        m["tasks"][2]["checks"].insert(0, {"kind": "nonempty"})
+        m["tasks"][2]["title"] = "Summary <script>"
+        (self.root / "work.ing").write_text(json.dumps(m), encoding="utf-8")
+        for name, content in {"raw.csv": "id,amount\n1,10\n2,20\n",
+                              "clean.csv": "id,amount\n1,10\n2,20\n",
+                              "total.json": '{"total":30}',
+                              "summary.txt": "Total = 30", "other.txt": "Ready"}.items():
+            (self.root / name).write_text(content, encoding="utf-8")
+        self.assertEqual(self.call("snapshot", "work.ing", "--out", "baseline.json").returncode, 0)
+        changed = b"<script>fictional artifact contents</script>"
+        (self.root / "summary.txt").write_bytes(changed)
+        (self.root / "other.txt").write_bytes(b"")
+        (self.root / "total.json").unlink()
+
+        result = self.call("plan", "baseline.json", "work.ing", "--format", "html", "--out", "evidence.html")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        html = (self.root / "evidence.html").read_text(encoding="utf-8")
+        articles = re.findall(r'<article[^>]*>(.*?)</article>', html, re.S)
+        self.assertEqual(len(articles), 4)
+        evidence = {}
+        for task_id in ("clean", "total", "summary", "other"):
+            article = next(a for a in articles if f'>{task_id} · ' in a)
+            blocks = re.findall(r'<details><summary>Artifact evidence</summary>(.*?)</details>', article, re.S)
+            self.assertEqual(len(blocks), 1, task_id)
+            evidence[task_id] = blocks[0]
+        self.assertIn("Check 1: csv_rows — PASS", evidence["clean"])
+        self.assertIn("Artifact unavailable: missing", evidence["total"])
+        self.assertIn("Checks not evaluated.", evidence["total"])
+        self.assertIn(f"{len(changed)} bytes", evidence["summary"])
+        self.assertIn(f'<code>{hashlib.sha256(changed).hexdigest()[:12]}</code>', evidence["summary"])
+        self.assertNotIn(hashlib.sha256(changed).hexdigest(), evidence["summary"])
+        self.assertIn("Check 1: nonempty — PASS", evidence["summary"])
+        self.assertIn("Check 2: text_contains — FAIL (predicate false)", evidence["summary"])
+        self.assertIn("0 bytes", evidence["other"])
+        self.assertIn(f'<code>{hashlib.sha256(b"").hexdigest()[:12]}</code>', evidence["other"])
+        self.assertIn("Check 1: nonempty — FAIL (predicate false)", evidence["other"])
+        self.assertNotIn("fictional artifact contents", html)
+        self.assertNotIn("<script>", html)
+        self.assertIn("Summary &lt;script&gt;", html)
+        self.assertIn("Content-Security-Policy", html)
+
     def test_plan_exit_zero_with_work(self):
         self.call("init","--out","work.ing")
         (self.root/"report.txt").write_text("Report ready")
