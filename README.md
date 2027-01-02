@@ -142,7 +142,8 @@ ing snapshot work.ing --root . --out baseline.ing-snapshot.json
 ing plan baseline.ing-snapshot.json work.ing --root . --format html --out review.ing-plan.html
 ```
 
-See [the monthly report walkthrough](examples/report/README.md) for ready-made,
+See the [monthly report](examples/report/README.md) and
+[software release](examples/release/README.md) walkthroughs for ready-made,
 fictional fixtures. `ing verify` checks snapshot structure and checksum, not
 authenticity or correctness. All commands refuse to overwrite existing report
 files. Exit 3 means redo/removal; exit 4 means unresolved evidence. Exit 5
