@@ -240,7 +240,7 @@ backend; it is not a substitute for display and native file-dialog testing.
 The [Linux amd64 CLI container](container/README.md) passed actual image qualification and is publicly available from GHCR as `ghcr.io/uniqueopensource/ing:0.1.2`. The [Homebrew tap](https://github.com/uniqueopensource/homebrew-ing) is public: `brew install uniqueopensource/ing/ing` is qualified on Apple Silicon. Intel Mac testing is in progress; Homebrew on Linux is not yet qualified. The [direct-download Debian/Ubuntu CLI package](https://github.com/uniqueopensource/ING/releases/download/v0.1.2/uniqueoss-ing_0.1.2-1_all.deb) passed clean apt install, smoke and removal tests on Ubuntu 22.04/24.04 x64 and Ubuntu 24.04 ARM64. Other [package-manager recipes](packaging/) are undergoing installation qualification. Self-contained native CLI archives are withheld pending [third-party redistribution prerequisites](packaging/NATIVE-REDISTRIBUTION.md). See [distribution status](DISTRIBUTION.md) for confirmed downloads, archived software and pending packaging.
 
 <!-- CONTRIBUTORS:START -->
-<h2>Contributors <a href="https://github.com/uniqueopensource/ING/graphs/contributors"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/count.svg" alt="7" height="20" align="top"/></a></h2>
+<h2>Contributors <a href="https://github.com/uniqueopensource/ING/graphs/contributors"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/count.svg" alt="8" height="20" align="top"/></a></h2>
 <p>
   <a href="https://github.com/KPhanindraReddy" title="KPhanindraReddy"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/kphanindrareddy.svg" width="40" height="40" alt="KPhanindraReddy"/></a>
   <a href="https://github.com/claude" title="claude"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/claude.svg" width="40" height="40" alt="claude"/></a>
@@ -248,6 +248,7 @@ The [Linux amd64 CLI container](container/README.md) passed actual image qualifi
   <a href="https://github.com/jamalstingray" title="jamalstingray"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/jamalstingray.svg" width="40" height="40" alt="jamalstingray"/></a>
   <a href="https://github.com/Saksham576" title="Saksham576"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/saksham576.svg" width="40" height="40" alt="Saksham576"/></a>
   <a href="https://github.com/sar-kaar" title="sar-kaar"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/sar-kaar.svg" width="40" height="40" alt="sar-kaar"/></a>
+  <a href="https://github.com/th749bvkdm-sys" title="th749bvkdm-sys"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/th749bvkdm-sys.svg" width="40" height="40" alt="th749bvkdm-sys"/></a>
   <a href="https://github.com/Vivekp088" title="Vivekp088"><img src="https://raw.githubusercontent.com/uniqueopensource/ING/main/.github/contributors/vivekp088.svg" width="40" height="40" alt="Vivekp088"/></a>
 </p>
 <!-- CONTRIBUTORS:END -->
