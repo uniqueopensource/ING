@@ -68,13 +68,30 @@ def launch(manifest: str | None = None) -> int:
         selected=filedialog.askopenfilename(parent=window,title="Choose saved baseline",filetypes=[("ING snapshot","*.json"),("All files","*")])
         if selected: base.set(selected)
 
-    for row,label,var,action in [(1,"Manifest",m,select_manifest),(2,"Data folder",data,select_root),(3,"Saved baseline",base,select_baseline)]:
+    def shortcut_button(parent,label,key,command,**options):
+        # A separate ring stays visible even on native themes that ignore button colors.
+        background=style.lookup("TFrame","background") or window.cget("bg")
+        ring=tk.Frame(parent,background=background,padx=2,pady=2)
+        button=ttk.Button(ring,text=f"{label} (Ctrl+{key.upper()})",command=command,**options)
+        button.pack(fill="x")
+        button.bind("<FocusIn>",lambda _:ring.configure(background="#005fcc"))
+        button.bind("<FocusOut>",lambda _:ring.configure(background=background))
+        def invoke(_):
+            if not button.instate(["disabled"]):
+                button.focus_set()
+                button.invoke()
+            return "break"
+        window.bind(f"<Control-KeyPress-{key}>",invoke)
+        return ring,button
+
+    for row,label,var,action,key in [(1,"Manifest",m,select_manifest,"o"),(2,"Data folder",data,select_root,"d"),(3,"Saved baseline",base,select_baseline,"b")]:
         ttk.Label(body,text=label).grid(row=row,column=0,sticky="w",pady=4,padx=(0,12))
         entry=ttk.Entry(body,textvariable=var,state="readonly")
         entry.grid(row=row,column=1,sticky="ew",pady=4)
-        button=ttk.Button(body,text="Browse…",command=action,width=12)
-        button.grid(row=row,column=2,padx=(10,0),pady=4)
+        ring,button=shortcut_button(body,"Browse…",key,action)
+        ring.grid(row=row,column=2,padx=(10,0),pady=2,sticky="ew")
         controls.append(button)
+    controls[0].focus_set()
     ttk.Label(body,text="2    Check the work",style="Heading.TLabel").grid(row=4,column=0,columnspan=3,sticky="w",pady=(15,5))
     actions=ttk.Frame(body);actions.grid(row=5,column=0,columnspan=3,sticky="ew")
     def start(action):
@@ -110,9 +127,9 @@ def launch(manifest: str | None = None) -> int:
         save.configure(state="normal" if value["kind"] in {"snapshot","plan"} else "disabled")
         html.configure(state="normal" if value["kind"]=="plan" else "disabled")
         status.set("Review the result, then save a new file if needed. Original files are unchanged.")
-    for label,action in [("Validate manifest","validate"),("Capture baseline","capture"),("Compare changes","compare")]:
-        button=ttk.Button(actions,text=label,command=lambda a=action:start(a))
-        button.pack(side="left",padx=(0,9));controls.append(button)
+    for label,action,key in [("Validate manifest","validate","1"),("Capture baseline","capture","2"),("Compare changes","compare","3")]:
+        ring,button=shortcut_button(actions,label,key,lambda a=action:start(a))
+        ring.pack(side="left",padx=(0,9));controls.append(button)
     ttk.Label(body,text="3    Review results",style="Heading.TLabel").grid(row=6,column=0,columnspan=3,sticky="w",pady=(16,5))
     ttk.Label(body,textvariable=summary,style="Heading.TLabel",wraplength=825).grid(row=7,column=0,columnspan=3,sticky="w",pady=(1,7))
     panel=ttk.Frame(body);panel.grid(row=8,column=0,columnspan=3,sticky="nsew");body.rowconfigure(8,weight=1)
@@ -137,8 +154,10 @@ def launch(manifest: str | None = None) -> int:
         except (IngError,OSError,ValueError) as exc:
             messagebox.showerror("Could not save",str(exc),parent=window);return
         status.set("Saved a new file. No existing file was replaced.")
-    save=ttk.Button(output,text="Save JSON",command=lambda:export("json"),state="disabled");save.pack(side="left")
-    html=ttk.Button(output,text="Save HTML report",command=lambda:export("html"),state="disabled");html.pack(side="left",padx=8)
+    ring,save=shortcut_button(output,"Save JSON","s",lambda:export("json"),state="disabled")
+    ring.pack(side="left")
+    ring,html=shortcut_button(output,"Save HTML report","e",lambda:export("html"),state="disabled")
+    ring.pack(side="left",padx=8)
     ttk.Checkbutton(output,text="Portable output (USB drives)",variable=portable).pack(side="right")
     ttk.Label(body,textvariable=status,wraplength=825).grid(row=10,column=0,columnspan=3,sticky="ew",pady=(12,0))
     # Existing results must never be reused after a selection change.

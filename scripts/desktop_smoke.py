@@ -1,7 +1,7 @@
 """Exercise the actual desktop GUI on a host with a working Tk display.
 
 Uses a fresh fictional workspace, predictable file chooser selections, and
-the real buttons. No user files, network, or settings are touched.
+keyboard shortcuts on the real buttons. No user files, network, or settings are touched.
 Run: PYTHONPATH=src python scripts/desktop_smoke.py
 """
 from pathlib import Path
@@ -36,10 +36,15 @@ with tempfile.TemporaryDirectory(prefix="ing-ui-smoke-") as temp:
             for child in w.winfo_children():
                 yield child
                 yield from widgets(child)
-        def button(label):
-            return next(w for w in widgets(window) if isinstance(w,ttk.Button) and str(w.cget("text"))==label)
-        def browse(position):
-            [w for w in widgets(window) if isinstance(w,ttk.Button) and str(w.cget("text"))=="Browse…"][position].invoke()
+        def shortcut(key):
+            label = f"(Ctrl+{key.upper()})"
+            buttons = [w for w in widgets(window) if isinstance(w,ttk.Button) and str(w.cget("text")).endswith(label)]
+            assert len(buttons) == 1, f"Expected one button showing {label}"
+            button = buttons[0]
+            disabled = button.instate(["disabled"])
+            window.event_generate(f"<Control-KeyPress-{key}>")
+            if not disabled:
+                assert window.focus_lastfor() == button, f"Focus did not follow {label}"
         def result_rows():
             table=next(w for w in widgets(window) if isinstance(w,ttk.Treeview))
             return [tuple(table.item(k,"values")) for k in table.get_children()]
@@ -58,30 +63,42 @@ with tempfile.TemporaryDirectory(prefix="ing-ui-smoke-") as temp:
                 else: window.after(60,poll)
             window.after(60,poll)
         def finish():
-            button("Save HTML report").invoke()
-            button("Save JSON").invoke()
+            shortcut("e")
+            shortcut("s")
             assert html.exists() and "Dependency map" in html.read_text(encoding="utf-8")
             assert json.loads(report.read_text(encoding="utf-8"))["counts"]=={"reuse":2,"redo":2,"review":0}
             assert {p.name:p.read_bytes() for p in work.iterdir() if p.is_file()}==before
             results.append("PASS")
             window.destroy()
         def compare():
-            button("Save JSON").invoke()
+            shortcut("e")  # HTML is disabled for snapshots.
+            shortcut("s")
             assert baseline.is_file()
-            browse(0);browse(2)
-            button("Compare changes").invoke()
+            shortcut("o")
+            shortcut("b")
+            shortcut("3")
             wait_rows({"Reuse":2,"Redo":2},finish)
         def capture():
-            browse(0)
-            button("Capture baseline").invoke()
+            shortcut("2")
             wait_rows({"Verified":4},compare)
-        window.after(100, lambda:guarded(capture))
+        def validate():
+            window.focus_force()
+            window.update()
+            shortcut("s")  # Saving is disabled until there is a result.
+            shortcut("o")
+            shortcut("d")
+            shortcut("1")
+            shortcut("o")  # Cannot change the selection while validating.
+            wait_rows({"Defined":4},capture)
+        window.report_callback_exception=lambda exc,value,tb:errors.append(str(value))
+        window.after(100, lambda:guarded(validate))
         window.after(35000, lambda:(errors.append("UI timeout"),window.destroy()))
         return window
 
     def fail_popup(title,message,**kwargs): raise AssertionError(f"{title}: {message}")
-    with patch.object(tk,"Tk",factory),patch.object(filedialog,"askopenfilename",side_effect=lambda **kw:next(paths)),patch.object(filedialog,"asksaveasfilename",side_effect=lambda **kw:next(saves)),patch.object(messagebox,"showerror",side_effect=fail_popup):
+    with patch.object(tk,"Tk",factory),patch.object(filedialog,"askopenfilename",side_effect=lambda **kw:next(paths)),patch.object(filedialog,"askdirectory",return_value=str(work)) as folder,patch.object(filedialog,"asksaveasfilename",side_effect=lambda **kw:next(saves)),patch.object(messagebox,"showerror",side_effect=fail_popup):
         launch()
     assert not errors,errors
+    folder.assert_called_once()
     assert results==["PASS"],results
 print("PASS — actual desktop widgets and local capture / compare / exports")

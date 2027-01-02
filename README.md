@@ -69,6 +69,11 @@ Choose a manifest, optionally select another data folder, then:
 3. Select the saved baseline and updated manifest, then compare.
 4. Review the reuse, redo and review rows. Save a new JSON or HTML report.
 
+Use **Ctrl+O** to open a manifest, **Ctrl+D** to choose a data folder and
+**Ctrl+B** to open a saved baseline. **Ctrl+1**, **Ctrl+2** and **Ctrl+3**
+validate, capture and compare respectively. **Ctrl+S** saves JSON and
+**Ctrl+E** exports an HTML report after comparison.
+
 The interface never installs software, runs tasks, modifies artifacts, opens a
 network listener, or contacts services. Use `ing doctor --root PATH` to check
 the Python runtime, selected folder and availability of Tk. A health check
