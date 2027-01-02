@@ -1,9 +1,46 @@
-# ING
+<div align="center">
 
-[![Docker pulls](https://img.shields.io/docker/pulls/uniqueoss/ing?logo=docker&logoColor=white&label=docker%20pulls&color=2496ED)](https://hub.docker.com/r/uniqueoss/ing)
+<h1><img src="assets/ing.svg" width="34" alt=""> ING</h1>
 
-<p align="center"><img src="assets/ing.svg" alt="ing" width="160"></p>
 **Intent graph for verified work reuse.**
+
+When a requirement or input changes, see which work can be reused and which must be redone.
+
+[Website](https://uniqueoss.com) · [Releases](https://github.com/uniqueopensource/ING/releases) · [Issues](https://github.com/uniqueopensource/ING/issues)
+
+[![Tests](https://github.com/uniqueopensource/ING/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/uniqueopensource/ING/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/uniqueoss-ing?logo=pypi&logoColor=white&label=PyPI&color=3775A9)](https://pypi.org/project/uniqueoss-ing/)
+[![Docker pulls](https://img.shields.io/docker/pulls/uniqueoss/ing?logo=docker&logoColor=white&label=docker%20pulls&color=2496ED)](https://hub.docker.com/r/uniqueoss/ing)
+[![GitHub stars](https://img.shields.io/github/stars/uniqueopensource/ING?logo=github&label=stars&color=F5B301)](https://github.com/uniqueopensource/ING/stargazers)
+[![License](https://img.shields.io/badge/license-Apache%202.0-2EA44F)](LICENSE)
+
+</div>
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/uniqueopensource/ING/main/install.ps1 | iex
+```
+
+**Windows (Command Prompt)**
+
+```bat
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/uniqueopensource/ING/main/install.ps1 | iex"
+```
+
+**macOS and Linux (Terminal)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/uniqueopensource/ING/main/install.sh | sh
+```
+
+Works on a computer without Node.js or Python. Everything it needs comes along. Run it again any time to update.
+
+Then run it. If the command is not found, open a new terminal window first.
+
+```sh
+ing doctor
+```
 
 Automated cross-platform qualification passed on Linux x86-64, Windows x64 and macOS ARM64: all 12 Python/OS test jobs and all 3 desktop workflow jobs passed. See [qualification evidence and scope](QUALIFICATION.md). Download the [tested public release](https://github.com/uniqueopensource/ING/releases/tag/v0.1.2) or install from [PyPI](https://pypi.org/project/uniqueoss-ing/). The Linux amd64 CLI container is available on [GHCR](https://github.com/uniqueopensource/ING/pkgs/container/ing), and the software archive has a [Zenodo DOI](https://doi.org/10.5281/zenodo.25567222). See [distribution status](DISTRIBUTION.md) for confirmed and pending channels.
 
