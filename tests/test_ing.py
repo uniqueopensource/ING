@@ -412,6 +412,19 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("<ins>active &lt;b&gt;orders&lt;/b&gt; only</ins>",html)
         self.assertNotIn("<b>orders</b>",html)
 
+    def test_html_shows_whitespace_only_requirement_changes(self):
+        self.manifest["requirements"][1]["text"] = "Ship <today>"
+        baseline = capture(self.manifest, self.root)
+        for separator, displayed in [("\n", r"\n"), ("  ", "  "), ("\t", r"\t")]:
+            with self.subTest(separator=separator):
+                changed = copy.deepcopy(self.manifest)
+                changed["requirements"][1]["text"] = f"Ship{separator}<today>"
+                html = html_report(plan(baseline, changed, self.root))
+                self.assertIn("Whitespace only", html)
+                self.assertIn("<del>&quot;Ship &lt;today&gt;&quot;</del>", html)
+                self.assertIn(f"<ins>&quot;Ship{displayed}&lt;today&gt;&quot;</ins>", html)
+                self.assertNotIn("<today>", html)
+
     def test_text_report_explicit_not_execution(self):
         s=capture(self.manifest,self.root)
         self.assertIn("No task has been run",text_report(plan(s,self.manifest,self.root)))

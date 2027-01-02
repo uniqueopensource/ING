@@ -1,6 +1,7 @@
 """Escaped, standalone reports. No remote resources, scripts, or execution."""
 from __future__ import annotations
 
+import json
 from difflib import SequenceMatcher
 from html import escape
 
@@ -59,6 +60,11 @@ def _marked(before: str, after: str, side: str) -> str:
     old_words, new_words = before.split(), after.split()
     words = old_words if side == "before" else new_words
     tag = "del" if side == "before" else "ins"
+    if before != after and old_words == new_words:
+        # JSON exposes control characters, pre-wrap preserves repeated spaces.
+        value = before if side == "before" else after
+        text = escape(json.dumps(value), quote=True)
+        return f'<span class="muted">Whitespace only</span> <code><{tag}>{text}</{tag}></code>'
     parts = []
     for op, i1, i2, j1, j2 in SequenceMatcher(None, old_words, new_words).get_opcodes():
         chunk = words[i1:i2] if side == "before" else words[j1:j2]
@@ -113,6 +119,7 @@ h1{{font-size:clamp(30px,5vw,52px);line-height:1.08;margin:32px 0 12px;overflow-
 ul{{padding-left:22px;margin:0;color:var(--muted);overflow-wrap:anywhere}}li{{margin:4px 0}}
 .req-change{{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}}.req-cols{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}del{{color:var(--review);text-decoration:line-through}}ins{{color:var(--reuse);text-decoration:none;font-weight:700}}@media(max-width:590px){{.req-cols{{grid-template-columns:1fr}}}}
 .detail{{border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}}
+.req-cols code{{white-space:pre-wrap}}
 @media(max-width:590px){{main{{padding:20px 14px}}.summary{{gap:6px}}.summary section{{padding:11px}}.summary strong{{font-size:28px}}article{{display:block}}.badge{{display:inline-block;margin-bottom:12px}}}}
 </style></head><body><main>
 <header><div class="brand">ING</div><span class="overline">CHANGE IMPACT REPORT / ING 1</span></header>
