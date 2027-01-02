@@ -23,7 +23,7 @@ class SchemaTests(unittest.TestCase):
         for group in ("requirements", "sources", "tasks"):
             old[group][0]["note"] = "Original note"
             new[group][0]["note"] = "Updated note"
-        m=validate(old); s=capture(m,FIXTURE); p=plan(s,new,FIXTURE)
+        m=validate(old); s=capture(m,FIXTURE,label="2027-01-01"); p=plan(s,new,FIXTURE)
         for kind,instance in [("manifest",m),("snapshot",s),("plan",p)]:
             with self.subTest(kind=kind):
                 schema=json.loads((ROOT/"spec"/f"{kind}.schema.json").read_text())

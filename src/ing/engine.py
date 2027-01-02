@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import (HEX, MAX_ARTIFACT_BYTES, MAX_INT, IngError, by_id, digest,
-                    loads, obj, order, validate)
+                    loads, obj, order, string, validate)
 
 
 @dataclass(frozen=True)
@@ -190,7 +190,7 @@ def _observe_task(node: dict, w: LocalWorkspace) -> dict:
     return {"artifact":obs.as_dict(),"checks":checks}
 
 
-def capture(manifest: Any, root: str | Path) -> dict:
+def capture(manifest: Any, root: str | Path, label: str | None = None) -> dict:
     """Capture explicitly declared artifacts after an operator-produced run."""
     m = validate(manifest)
     w = LocalWorkspace(root)
@@ -205,8 +205,10 @@ def capture(manifest: Any, root: str | Path) -> dict:
         source_ready = all(sources[s]["status"] == "available" for s in t["sources"])
         evidence["status"] = "verified" if own and upstream and source_ready else "unverified"
         observations[k] = evidence
-    body = {"format":"ing-snapshot/1", "manifest":m, "manifest_sha256":digest(m),
-            "sources":sources,"tasks":observations}
+    body: dict[str, Any] = {"format":"ing-snapshot/1", "manifest":m, "manifest_sha256":digest(m),
+                            "sources":sources,"tasks":observations}
+    if label is not None:
+        body["label"] = string(label, "snapshot.label", 256)
     return {**body, "snapshot_sha256":digest(body)}
 
 
@@ -227,7 +229,9 @@ def verify_snapshot(snapshot: Any) -> dict:
     # potentially malformed caller-supplied Python objects.
     from .model import canonical
     canonical(snapshot)
-    obj(snapshot, {"format","manifest","manifest_sha256","sources","tasks","snapshot_sha256"}, set(), "snapshot")
+    obj(snapshot, {"format","manifest","manifest_sha256","sources","tasks","snapshot_sha256"}, {"label"}, "snapshot")
+    if "label" in snapshot:
+        string(snapshot["label"], "snapshot.label", 256)
     if snapshot["format"] != "ing-snapshot/1":
         raise IngError("Unsupported snapshot format")
     if digest({k:v for k,v in snapshot.items() if k != "snapshot_sha256"}) != snapshot["snapshot_sha256"]:
@@ -346,6 +350,8 @@ def plan(snapshot: Any, desired: Any, root: str | Path) -> dict:
     body = {"format":"ing-plan/1","project":m["project"],"title":m["title"],
             "baseline_sha256":old["snapshot_sha256"],"desired_sha256":digest(m),
             "counts":count,"removed_tasks":removed,"sources":current_src,"tasks":result_rows}
+    if "label" in old:
+        body["baseline_label"] = old["label"]
     # Store shared notes once, even when many tasks reference the same input.
     notes = [{"kind":kind, "id":item["id"], "text":item["note"]}
              for kind in ("requirement", "source", "task")

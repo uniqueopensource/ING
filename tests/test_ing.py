@@ -568,6 +568,44 @@ class CLITests(unittest.TestCase):
         self.assertEqual(self.call("plan","baseline.json","work.ing","--out","plan.json","--format","json","--portable-output").returncode,0)
         self.assertEqual(self.call("check-plan","baseline.json","work.ing","plan.json").returncode,0)
 
+    def test_snapshot_label_and_reports(self):
+        self.call("init","--out","work.ing")
+        (self.root/"report.txt").write_text("Ready",encoding="utf-8")
+        # Without --label, repeated captures are byte-identical and omit label fields.
+        self.assertEqual(self.call("snapshot","work.ing","--out","b1.json").returncode,0)
+        self.assertEqual(self.call("snapshot","work.ing","--out","b2.json").returncode,0)
+        self.assertEqual((self.root/"b1.json").read_bytes(),(self.root/"b2.json").read_bytes())
+        self.assertNotIn("label",json.loads((self.root/"b1.json").read_text(encoding="utf-8")))
+        unlabeled_plan=json.loads(self.call("plan","b1.json","work.ing","--format","json").stdout)
+        self.assertNotIn("baseline_label",unlabeled_plan)
+        self.assertNotIn("Baseline:",self.call("plan","b1.json","work.ing","--format","text").stdout)
+        # With --label, snapshot verifies, plan carries baseline_label, and reports escape HTML.
+        label="2027-01-01 <rev1>"
+        self.assertEqual(self.call("snapshot","work.ing","--label",label,"--out","labeled.json").returncode,0)
+        self.assertEqual(self.call("verify","labeled.json").returncode,0)
+        snap=json.loads((self.root/"labeled.json").read_text(encoding="utf-8"))
+        self.assertEqual(snap["label"],label)
+        labeled_plan=json.loads(self.call("plan","labeled.json","work.ing","--format","json").stdout)
+        self.assertEqual(labeled_plan["baseline_label"],label)
+        self.assertIn(f"Baseline: {label}",self.call("plan","labeled.json","work.ing","--format","text").stdout)
+        html=self.call("plan","labeled.json","work.ing","--format","html").stdout
+        self.assertIn("Baseline label: 2027-01-01 &lt;rev1&gt;",html)
+        self.assertNotIn("<rev1>",html)
+        # Invalid labels fail cleanly.
+        for bad in ("", "   ", "x"*257):
+            self.assertEqual(self.call("snapshot","work.ing","--label",bad).returncode,2)
+        loaded=json.loads((self.root/"work.ing").read_text(encoding="utf-8"))
+        with self.assertRaises(IngError):
+            capture(loaded,self.root,label="a\0b")
+        snap["label"]="tampered"
+        with self.assertRaises(IngError):
+            verify_snapshot(snap)
+        rehashed={k:v for k,v in snap.items() if k!="snapshot_sha256"}
+        rehashed["label"]="   "
+        rehashed["snapshot_sha256"]=digest(rehashed)
+        with self.assertRaises(IngError):
+            verify_snapshot(rehashed)
+
     def test_version(self):
         self.assertIn("0.1.2",self.call("--version").stdout)
 

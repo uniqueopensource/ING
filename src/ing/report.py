@@ -8,8 +8,10 @@ from html import escape
 def text_report(plan: dict) -> str:
     counts = plan["counts"]
     lines = [f"ING | {plan['title']}",
-             f"Reuse: {counts['reuse']} | Redo: {counts['redo']} | Review: {counts['review']}",
-             "Plan only. No task has been run.", ""]
+             f"Reuse: {counts['reuse']} | Redo: {counts['redo']} | Review: {counts['review']}"]
+    if "baseline_label" in plan:
+        lines.append(f"Baseline: {plan['baseline_label']}")
+    lines.extend(["Plan only. No task has been run.", ""])
     for t in plan["tasks"]:
         lines.append(f"{t['status'].upper():6s} {t['id']}  {t['title']}")
         lines.extend(f"       {reason}" for reason in t["reasons"])
@@ -92,6 +94,7 @@ def html_report(plan: dict) -> str:
         for n in plan.get("notes", []))
     if notes:
         notes = f'<h2>Manifest notes</h2><ul>{notes}</ul>'
+    baseline_label = f'<br>Baseline label: {e(plan["baseline_label"])}' if "baseline_label" in plan else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -119,5 +122,5 @@ ul{{padding-left:22px;margin:0;color:var(--muted);overflow-wrap:anywhere}}li{{ma
 <h2>Dependency map</h2>{graph_svg(plan["tasks"])}<h2>Tasks in dependency order</h2>{''.join(rows)}
 {notes}<h2>Removed tasks</h2><p>{e(removed)}. No files were deleted.</p>
 <p class="muted">A checksum detects changes to a trusted baseline or record; it is not an authentication or correctness guarantee. Undeclared dependencies cannot be checked.</p>
-<footer class="detail">Desired manifest: {e(plan['desired_sha256'])}<br>Baseline: {e(plan['baseline_sha256'])}<br>Plan: {e(plan['plan_sha256'])}</footer>
+<footer class="detail">Desired manifest: {e(plan['desired_sha256'])}<br>Baseline: {e(plan['baseline_sha256'])}{baseline_label}<br>Plan: {e(plan['plan_sha256'])}</footer>
 </main></body></html>"""

@@ -87,6 +87,13 @@ record a reason without copying artifact contents. A task is verified only when
 its own checks pass, all declared sources are available, and each prerequisite
 is verified. The snapshot SHA-256 covers all fields except the checksum itself.
 
+An optional plain-text `label` (1 to 256 characters, at least one
+non-whitespace character, no NUL) may be supplied with `ing snapshot --label` to
+record when or from which revision a baseline was made. When omitted, `label`
+is left out so identical inputs produce identical bytes, and existing unlabeled
+snapshots remain valid. When a baseline carries `label`, plans include it as
+`baseline_label` and text and HTML reports display it (HTML-escaped).
+
 The receiver must trust the snapshot's origin. A checksum alone is not an
 authentication mechanism, cannot prove that a file was actually generated in
 accordance with natural-language requirements, and cannot distinguish a
