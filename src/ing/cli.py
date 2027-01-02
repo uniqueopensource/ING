@@ -83,6 +83,7 @@ def parser() -> argparse.ArgumentParser:
     s = subs.add_parser("snapshot",help="Capture an explicitly produced baseline and artifact checks")
     s.add_argument("manifest")
     s.add_argument("--root",help="Trusted local workspace root; defaults to manifest folder")
+    s.add_argument("--label",help="Optional plain-text label such as a date or commit SHA")
     s.add_argument("--out",help="New snapshot file; defaults to stdout")
     verify = subs.add_parser("verify",help="Verify snapshot structure and checksum (not authenticity)")
     verify.add_argument("snapshot")
@@ -139,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             emit(content,args.out,args.portable_output)
             return 0
         if args.command == "snapshot":
-            captured=capture(load(args.manifest),workspace(args.manifest,args.root))
+            captured=capture(load(args.manifest),workspace(args.manifest,args.root),label=args.label)
             content=json_text(captured)
             if len(content.encode("utf-8")) > MAX_SNAPSHOT_BYTES:
                 raise IngError("Snapshot exceeds 64 MiB; split the project")
