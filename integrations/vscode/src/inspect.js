@@ -52,7 +52,7 @@ function inspectJson(bytes) {
       if (!tasks.length || !record(d.counts)) throw new Error('Invalid plan shape.');
       const c = statuses(tasks, ['reuse', 'redo', 'review']);
       const matches = Object.keys(c).every(k => own(d.counts,k) && Number.isSafeInteger(d.counts[k]) && d.counts[k] === c[k]);
-      return {kind: 'Plan', message: `Reported task statuses: reuse ${c.reuse}, redo ${c.redo}, review ${c.review}.${matches ? '' : ' Warning: declared counts disagree with task statuses.'}`};
+      return {kind: 'Plan', tasks, message: `Reported task statuses: reuse ${c.reuse}, redo ${c.redo}, review ${c.review}.${matches ? '' : ' Warning: declared counts disagree with task statuses.'}`};
     }
     default: throw new Error('Unsupported ING format. Choose an ING manifest, snapshot or plan.');
   }
@@ -87,4 +87,26 @@ async function readSelected(uri) {
     await fd.close();
   }
 }
-module.exports = {inspectJson, readSelected, MAX_BYTES};
+
+// ING paths are relative POSIX paths. Never use a document-supplied URI or root.
+async function planOutput(plan, artifact) {
+  if (typeof artifact !== 'string' || artifact.length > 512 || artifact !== artifact.normalize('NFC')) {
+    throw new Error('Invalid artifact.');
+  }
+  const parts = artifact.split('/');
+  const reserved = /^(con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])$/i;
+  if (parts.some(p => !p || /[. ]$|[\\:<>|"*?\x00-\x1f]/.test(p) ||
+      reserved.test(p.split('.')[0].trimEnd()) || Buffer.byteLength(p) > 255)) {
+    throw new Error('Invalid artifact path.');
+  }
+  let file = path.dirname(plan);
+  for (const [i, part] of parts.entries()) {
+    file = path.join(file, part);
+    const st = await fs.lstat(file);
+    if (st.isSymbolicLink() || !(i === parts.length - 1 ? st.isFile() : st.isDirectory())) {
+      throw new Error('Expected a regular local artifact.');
+    }
+  }
+  return file;
+}
+module.exports = {inspectJson, readSelected, planOutput, MAX_BYTES};

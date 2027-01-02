@@ -27,7 +27,8 @@
   ],
   "activationEvents": [
     "onCommand:uniqueoss.ing.inspectEvidence",
-    "onCommand:uniqueoss.ing.inspectActive"
+    "onCommand:uniqueoss.ing.inspectActive",
+    "onCommand:uniqueoss.ing.showPlan"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -69,6 +70,11 @@
       {
         "command": "uniqueoss.ing.inspectActive",
         "title": "Inspect Active Saved File",
+        "category": "ING"
+      },
+      {
+        "command": "uniqueoss.ing.showPlan",
+        "title": "Show Plan Tasks",
         "category": "ING"
       }
     ]

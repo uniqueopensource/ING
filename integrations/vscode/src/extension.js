@@ -1,6 +1,6 @@
 'use strict';
 const vscode = require('vscode');
-const {inspectJson, readSelected} = require('./inspect');
+const {inspectJson, readSelected, planOutput} = require('./inspect');
 
 async function inspectUri(uri) {
   try {
@@ -14,6 +14,55 @@ async function inspectUri(uri) {
     return {ok: false, reason: 'unsupported-file'};
   }
 }
+
+function planItems(tasks) {
+  const items = [];
+  const text = s => s.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').replaceAll('$(', '\\$(');
+  for (const status of ['redo', 'review', 'reuse']) {
+    const group = tasks.filter(task => task.status === status);
+    if (!group.length) continue;
+    const label = status[0].toUpperCase() + status.slice(1);
+    items.push({label: label + ' (' + group.length + ')', kind: vscode.QuickPickItemKind.Separator});
+    for (const {id, title, artifact, reasons} of group) {
+      if (![id, title, artifact].every(s => typeof s === 'string' && s.length) ||
+          !Array.isArray(reasons) || !reasons.length || !reasons.every(r => typeof r === 'string')) {
+        throw new Error('Invalid plan task.');
+      }
+      items.push({
+        label: text(id + ' - ' + title), description: text(artifact),
+        detail: text(reasons.join(' / ')), artifact
+      });
+    }
+  }
+  return items;
+}
+
+async function showPlan() {
+  const doc = vscode.window.activeTextEditor?.document;
+  let items;
+  try {
+    if (!doc || doc.isDirty || doc.isUntitled) throw new Error('Choose a saved plan.');
+    const plan = inspectJson(await readSelected(doc.uri));
+    if (plan.kind !== 'Plan') throw new Error('Expected a plan.');
+    items = planItems(plan.tasks);
+  } catch {
+    void vscode.window.showErrorMessage('Open a saved local ING plan with task details. The file must be 1 MiB or smaller.');
+    return;
+  }
+  const selected = await vscode.window.showQuickPick(items, {
+    title: 'ING plan tasks (reported results)',
+    placeHolder: 'Select a task to open its output relative to the plan folder',
+    matchOnDescription: true, matchOnDetail: true
+  });
+  if (!selected) return;
+  try {
+    const output = await planOutput(doc.uri.fsPath, selected.artifact);
+    await vscode.window.showTextDocument(vscode.Uri.file(output));
+  } catch {
+    void vscode.window.showErrorMessage('ING could not open this output. Choose a regular file inside the plan folder without symbolic links.');
+  }
+}
+
 function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('uniqueoss.ing.inspectEvidence', async () => {
     const chosen = await vscode.window.showOpenDialog({
@@ -35,6 +84,7 @@ function activate(context) {
     }
     return inspectUri(editor.document.uri);
   }));
+  context.subscriptions.push(vscode.commands.registerCommand('uniqueoss.ing.showPlan', showPlan));
 }
 function deactivate() {}
 module.exports = {activate, deactivate};

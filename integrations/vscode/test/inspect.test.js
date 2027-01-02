@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {inspectJson, readSelected, MAX_BYTES} = require('../src/inspect');
+const {inspectJson, readSelected, planOutput, MAX_BYTES} = require('../src/inspect');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -21,6 +21,22 @@ test('snapshot says reported, not verified by extension', () => {
 });
 test('reject unknown/malformed/oversized/unsupported status', () => {
   for (const b of [Buffer.from('{'), Buffer.from([0xff]), Buffer.alloc(MAX_BYTES+1), enc({format:'other'}), enc({format:'ing-plan/1',tasks:[{status:'__proto__'}],counts:{}}), enc({format:'ing/1',requirements:[],sources:[],tasks:[]})]) assert.throws(()=>inspectJson(b));
+});
+test('plan outputs must be regular files under the plan folder without links', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'ing-plan-'));
+  try {
+    const plan = path.join(root,'saved.json');
+    await fs.mkdir(path.join(root,'build'));
+    const output = path.join(root,'build','result.txt');
+    await fs.writeFile(output,'text');
+    assert.equal(await planOutput(plan,'build/result.txt'),output);
+    for (const bad of [null, '', output, '../file', 'build', 'build//result.txt', 'C:/x',
+      'build/./result.txt', 'build\\result.txt', 'file:stream', 'CON.txt', 'build/missing']) {
+      await assert.rejects(planOutput(plan,bad));
+    }
+    await fs.symlink(path.join(root,'build'),path.join(root,'alias'),'junction');
+    await assert.rejects(planOutput(plan,'alias/result.txt'));
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 test('reject remote and missing URI before filesystem access', async () => {
   for (const uri of [null,{scheme:'https',fsPath:'/tmp/file.json'},{scheme:'file',authority:'host',fsPath:'/tmp/file.json'},{scheme:'file',fsPath:'relative.json'}]) await assert.rejects(readSelected(uri));

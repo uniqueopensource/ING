@@ -5,7 +5,9 @@ Edit ING requirement graphs using local JSON syntax highlighting, completion and
 - `.ing` files use the bundled manifest schema.
 - For optional editor hints, name exported evidence `*.ing-snapshot.json` or `*.ing-plan.json`.
 - Each inspection command reads only the selected saved regular local file, no larger than 1 MiB; unsaved documents are rejected.
-- The extension does not execute commands, follow references in documents, scan folders, change user files or send data anywhere.
+- Open a saved local plan and run **ING: Show Plan Tasks**. Search by title, output path or reason. The picker groups tasks by redo, review and reuse and follows the editor theme.
+- Select a task to open its output as text. Save the plan in the project root so relative paths resolve from that folder. Only regular files below it can open. Missing outputs and symbolic links are rejected. Cancel the picker to read no outputs.
+- The extension does not execute project commands, scan folders, change user files or send data anywhere.
 - Structural summaries are **not** ING runtime validation, checksum verification, plan recomputation or authenticity checks. The optional editor schemas also do not replace runtime checks.
 - Desktop editor only. No browser/virtual-workspace support. VS Code's own JSON language service may have separately configured schema behavior.
 
