@@ -11,7 +11,6 @@ When a requirement or input changes, see which work can be reused and which must
 [![Tests](https://github.com/uniqueopensource/ING/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/uniqueopensource/ING/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/uniqueoss-ing?logo=pypi&logoColor=white&label=PyPI&color=3775A9)](https://pypi.org/project/uniqueoss-ing/)
 [![Docker pulls](https://img.shields.io/docker/pulls/uniqueoss/ing?logo=docker&logoColor=white&label=docker%20pulls&color=2496ED)](https://hub.docker.com/r/uniqueoss/ing)
-[![GitHub stars](https://img.shields.io/github/stars/uniqueopensource/ING?logo=github&label=stars&color=F5B301)](https://github.com/uniqueopensource/ING/stargazers)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2EA44F)](LICENSE)
 
 </div>
