@@ -64,6 +64,7 @@ without notes remain valid.
 ## Explicit checks
 
 - `nonempty`: file contains at least one byte.
+- `byte_size`: file size in bytes is between inclusive `min` and `max` (0–32 MiB).
 - `text_contains`: UTF-8 text has the literal substring (case-sensitive).
 - `json_equals`: resolve a JSON Pointer and compare an exact JSON scalar including
   its type. JSON files use the same strict scalar and size rules as manifests.

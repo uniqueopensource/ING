@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ing import IngError, capture, check_plan, plan, validate, verify_snapshot
 from ing.engine import MAX_ARTIFACT_BYTES, LocalWorkspace, evaluate
-from ing.model import canonical, digest, loads, order
+from ing.model import canonical, check, digest, loads, order
 from ing.report import html_report, text_report
 
 
@@ -368,6 +368,15 @@ class EvidenceTests(unittest.TestCase):
     def test_csv_rows(self):
         self.assertTrue(evaluate(b'a,b\n1,2\n3,4\n',[{"kind":"csv_rows","min":2,"max":2}])[0]["passed"])
         self.assertFalse(evaluate(b'a,b\n1\n',[{"kind":"csv_rows","min":1,"max":2}])[0]["passed"])
+
+    def test_byte_size_inclusive_bounds(self):
+        rule = check({"kind": "byte_size", "min": 2, "max": 4})
+        for data, expected in ((b'x', False), (b'xx', True), (b'xxxx', True), (b'xxxxx', False)):
+            self.assertEqual(evaluate(data, [rule])[0]["passed"], expected)
+        for invalid in ({"min": -1, "max": 2}, {"min": 3, "max": 2}, {"min": True, "max": 2},
+                        {"min": 0, "max": MAX_ARTIFACT_BYTES + 1}):
+            with self.assertRaises(IngError):
+                check({"kind": "byte_size", **invalid})
 
     def test_csv_sum_exact_integer(self):
         rule=[{"kind":"csv_sum","column":"amount","equals":30}]

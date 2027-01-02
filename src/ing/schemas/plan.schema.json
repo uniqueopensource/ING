@@ -299,6 +299,7 @@
         "kind": {
           "enum": [
             "nonempty",
+            "byte_size",
             "text_contains",
             "json_equals",
             "csv_rows",

@@ -145,6 +145,8 @@ def evaluate(data: bytes, rules: list[dict]) -> list[dict]:
         try:
             if kind == "nonempty":
                 passed = bool(data)
+            elif kind == "byte_size":
+                passed = rule["min"] <= len(data) <= rule["max"]
             elif kind == "text_contains":
                 passed = rule["text"] in data.decode("utf-8")
             elif kind == "json_equals":
