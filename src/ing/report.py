@@ -84,9 +84,23 @@ def html_report(plan: dict) -> str:
             f'<div class="req-cols"><div><span class="overline">BEFORE</span><p>{_marked(c["before"] or "", c["after"], "before") or "—"}</p></div>'
             f'<div><span class="overline">AFTER</span><p>{_marked(c["before"] or "", c["after"], "after")}</p></div></div></div>'
             for c in t.get("requirement_changes", []))
+        evidence = t["current_evidence"]
+        artifact = evidence["artifact"]
+        if artifact["status"] == "available":
+            artifact_summary = (f'Artifact: {e(artifact["bytes"])} bytes; '
+                                f'SHA-256 (first 12): <code>{e(artifact["sha256"][:12])}</code>')
+        else:
+            artifact_summary = f'Artifact unavailable: {e(artifact["reason"].replace("_", " "))}'
+        checks = "".join(
+            f'<li>Check {e(c["index"] + 1)}: {e(c["kind"])} — {"PASS" if c["passed"] else "FAIL"}'
+            + (f' ({e(c["reason"].replace("_", " "))})' if c["reason"] is not None else "") + '</li>'
+            for c in evidence["checks"])
+        check_list = f'<ul>{checks}</ul>' if checks else '<p>Checks not evaluated.</p>'
+        details = (f'<details><summary>Artifact evidence</summary><p>{artifact_summary}</p>'
+                   f'{check_list}</details>')
         rows.append(f'<article class="{status}"><div class="badge">{status.upper()}</div>'
                     f'<div><h3>{e(t["title"])}</h3><p class="muted">{e(t["id"])} · {e(t["artifact"])}</p>'
-                    f'<p>Prerequisites: {e(deps)}</p><ul>{reasons}</ul>{changes}</div></article>')
+                    f'<p>Prerequisites: {e(deps)}</p><ul>{reasons}</ul>{details}{changes}</div></article>')
     counts = plan["counts"]
     removed = ", ".join(plan["removed_tasks"]) or "None"
     notes = "".join(
