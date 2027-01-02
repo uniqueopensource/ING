@@ -1,0 +1,95 @@
+{
+  "format": "ing/1",
+  "project": "release",
+  "title": "Example software release",
+  "requirements": [
+    {
+      "id": "package",
+      "text": "Build the version 1.0 package."
+    },
+    {
+      "id": "checksums",
+      "text": "List the SHA-256 digest of the package."
+    },
+    {
+      "id": "notes",
+      "text": "Describe CSV export and its UTF-8 encoding."
+    },
+    {
+      "id": "announcement",
+      "text": "Announce the release using the notes and checksums."
+    }
+  ],
+  "sources": [],
+  "tasks": [
+    {
+      "id": "package",
+      "requirements": [
+        "package"
+      ],
+      "sources": [],
+      "depends_on": [],
+      "artifact": "package.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "Example package 1.0"
+        }
+      ]
+    },
+    {
+      "id": "checksums",
+      "requirements": [
+        "checksums"
+      ],
+      "sources": [],
+      "depends_on": [
+        "package"
+      ],
+      "artifact": "checksums.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "27d2ca847f6ee48dff64c7016e2a4bc401aa2cca2630697a2fb8436fd09f222d"
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "requirements": [
+        "notes"
+      ],
+      "sources": [],
+      "depends_on": [],
+      "artifact": "notes.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "CSV export"
+        },
+        {
+          "kind": "text_contains",
+          "text": "UTF-8"
+        }
+      ]
+    },
+    {
+      "id": "announcement",
+      "requirements": [
+        "announcement"
+      ],
+      "sources": [],
+      "depends_on": [
+        "notes",
+        "checksums"
+      ],
+      "artifact": "announcement.txt",
+      "checks": [
+        {
+          "kind": "text_contains",
+          "text": "Version 1.0"
+        }
+      ]
+    }
+  ]
+}
